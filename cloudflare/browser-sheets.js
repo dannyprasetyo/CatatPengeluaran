@@ -1,0 +1,14 @@
+export async function requestApi(path,{method='GET',body}={}){
+ let response;
+ try{response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',headers:{...(body!==undefined?{'content-type':'application/json'}:{}),accept:'application/json'},...(body!==undefined?{body:JSON.stringify(body)}:{})})}
+ catch{throw new Error('Koneksi terputus. Periksa internet sebelum mencoba kembali.')}
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok){const err=new Error(data.error||'Server belum dapat dihubungi ('+response.status+').');err.status=response.status;throw err}
+ return data
+}
+export class BrowserSheets{
+ async read(){const data=await requestApi('./api/transactions');if(!Array.isArray(data.rows)||!data.meta)throw new Error('Respons server tidak valid.');this.meta=data.meta;return data.rows}
+ add(values){return requestApi('./api/transactions',{method:'POST',body:{values}})}
+ edit(t,values){return requestApi('./api/transactions',{method:'PATCH',body:{target:{row:t.row,raw:t.raw},values}})}
+ remove(t){return requestApi('./api/transactions',{method:'DELETE',body:{target:{row:t.row,raw:t.raw}}})}
+}
