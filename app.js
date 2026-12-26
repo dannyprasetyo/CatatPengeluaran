@@ -20,23 +20,69 @@ if($('darkMode'))$('darkMode').onclick=()=>applyTheme(currentTheme==='dark'?'lig
 window.addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(e.newValue)});
 
 let settings={};try{settings=JSON.parse(localStorage.getItem('catat.settings')||'{}')}catch{}
-let api=null, token='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false;
+let api=null, token='', tokenExpires=0, authPending=false, historyMonthKey='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false;
 let customCats=[];function restoreCats(){try{customCats=JSON.parse(localStorage.getItem('catat.categories.'+settings.id)||'[]');if(!Array.isArray(customCats))customCats=[]}catch{customCats=[]}}
 restoreCats();
-const remembered=()=>{ $('client').value=settings.client||DEFAULT_CLIENT_ID;$('sheet').value=settings.id?'https://docs.google.com/spreadsheets/d/'+settings.id+'/edit':''};remembered();
+const SESSION_KEY='catat.google.session.v1', SCOPE='https://www.googleapis.com/auth/spreadsheets', EXPIRY_MARGIN=30000;
+function storedSession(){
+ try{const session=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');
+ if(session&&session.client===settings.client&&session.id===settings.id&&typeof session.token==='string'&&session.token&&Number.isFinite(session.expiresAt)&&session.expiresAt>Date.now()+EXPIRY_MARGIN)return session;
+ sessionStorage.removeItem(SESSION_KEY);
+ }catch{}return null;
+}
+function clearSession(){try{sessionStorage.removeItem(SESSION_KEY)}catch{}}
+function cacheSession(){if(!token||!Number.isFinite(tokenExpires)||tokenExpires<=Date.now()+EXPIRY_MARGIN){clearSession();return}
+ try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({client:settings.client,id:settings.id,token,expiresAt:tokenExpires}))}catch{}
+}
+function hasActiveToken(){return !!token&&(tokenExpires===Infinity||tokenExpires>Date.now()+EXPIRY_MARGIN)}
+function expireToken(){token='';tokenExpires=0;clearSession();if(api){set('status','Sesi berakhir');$('status').classList.add('warn')}}
+function updateConnectControls(){if($('connectGoogle'))$('connectGoogle').textContent=settings.id?'Hubungkan kembali':'Hubungkan akun Google';if($('switchGoogle'))$('switchGoogle').hidden=!settings.id}
+const remembered=()=>{ $('client').value=settings.client||DEFAULT_CLIENT_ID;$('sheet').value=settings.id?'https://docs.google.com/spreadsheets/d/'+settings.id+'/edit':'';updateConnectControls()};remembered();
 function toast(msg,error=false){clearTimeout(timer);const box=$('toast');box.textContent=msg;box.className=error?'error':'';box.hidden=false;if($('editor').open){$('formFeedback').textContent=msg;$('formFeedback').hidden=false;$('formFeedback').style.color=error?'var(--feedback-error)':'var(--feedback-success)'}timer=setTimeout(()=>box.hidden=true,6500)}
 function busy(value,label='Memuat…'){working=value;$('busy').hidden=!value;set('busyText',label);if($('editor').open&&value){$('formFeedback').textContent=label;$('formFeedback').hidden=false;$('formFeedback').style.color='var(--accent)'}['sync','save','delete','add','disconnect','closeEditor'].forEach(id=>$(id).disabled=value)}
 function connected(v){$('connection').hidden=v;$('workspace').hidden=!v;$('nav').hidden=!v;$('add').hidden=!v;$('sync').hidden=!v}
 connected(false);
-function fail(err){if(err.status===401){disconnect(false);toast(err.message,true)}else toast(err.message||'Terjadi kesalahan.',true)}
-function disconnect(revoke=true){if(revoke&&token&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(token,()=>{});api=null;token='';items=[];skipped=0;edit=null;connected(false);if($('editor').open)$('editor').close();$('amount').value='';$('detail').value='';$('category').value='';$('account').value='';['latest','historyList','categoriesChart','trend','comparisonBars','categoryList','quickCats','categoryOptions','accountOptions'].forEach(id=>$(id).replaceChildren());set('total','Rp 0');set('topCat','—');set('topAmount','Rp 0');set('dailyAvg','Rp 0');set('compare','—');set('compareDetail','');set('avg','Rp 0');set('count','0');set('days','');set('periodLabel','');set('historyCount','');set('connectionInfo','');set('insightPeriod','');$('search').value='';go('dashboard')}
-$('setup').addEventListener('submit',e=>{e.preventDefault();if(working)return;const client=$('client').value.trim(),id=extractId($('sheet').value);if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(client)||!id){toast('Client ID atau tautan spreadsheet tidak valid.',true);return}
+function fail(err){if(err.status===401){expireToken();toast('Sesi Google berakhir. Hubungkan kembali melalui tombol sinkronisasi atau coba tindakan Anda lagi.',true)}else toast(err.message||'Terjadi kesalahan.',true)}
+function disconnect(revoke=true){if(revoke&&token&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(token,()=>{});api=null;token='';tokenExpires=0;clearSession();items=[];skipped=0;edit=null;connected(false);updateConnectControls();if($('editor').open)$('editor').close();$('amount').value='';$('detail').value='';$('category').value='';$('account').value='';['latest','historyList','categoriesChart','trend','comparisonBars','categoryList','quickCats','categoryOptions','accountOptions'].forEach(id=>$(id).replaceChildren());set('total','Rp 0');set('topCat','—');set('topAmount','Rp 0');set('dailyAvg','Rp 0');set('compare','—');set('compareDetail','');set('avg','Rp 0');set('count','0');set('days','');set('periodLabel','');set('historyCount','');set('connectionInfo','');set('insightPeriod','');$('search').value='';go('dashboard')}
+async function connectWithToken(credential,expiresAt,{restoring=false,renewing=false}={}){
+ const hadWorkspace=!$('workspace').hidden;
+ token=credential;tokenExpires=expiresAt;api=new Sheets(settings.id,token);cacheSession();busy(true,restoring?'Memulihkan sesi Google…':'Membaca spreadsheet…');
+ try{await load();connected(true);if(!hadWorkspace)go('dashboard');if(!restoring)toast(renewing?($('editor').open?'Sesi diperbarui. Tekan Simpan atau Hapus kembali.':'Sesi Google diperbarui.'):'Terhubung ke Google Sheets.');return true}
+ catch(err){
+  if(err.status===401||err.status===403)expireToken();
+  if(!hadWorkspace){api=null;connected(false)}
+  if(err.status===401)toast('Sesi Google berakhir. Ketuk Hubungkan kembali.',true);
+  else toast(err.message||'Koneksi belum dapat dipulihkan. Coba lagi.',true);
+  return false;
+ }finally{busy(false)}
+}
+async function restoreSession(){const saved=storedSession();if(!saved)return false;await connectWithToken(saved.token,saved.expiresAt,{restoring:true});return true}
+function requestGoogle({force=false,renewing=false}={}){
+ if(working||authPending)return;
+ const client=renewing?settings.client:$('client').value.trim(),id=renewing?settings.id:extractId($('sheet').value);
+ if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(client||'')||!id){toast('Client ID atau tautan spreadsheet tidak valid.',true);return}
+ const same=settings.client===client&&settings.id===id;
+ if(!renewing&&!force&&same&&storedSession()){restoreSession();return}
  if(!window.google?.accounts?.oauth2){toast('Login Google belum tersedia. Pastikan jaringan aktif lalu coba lagi.',true);return}
- settings={client,id};try{localStorage.setItem('catat.settings',JSON.stringify(settings))}catch{}restoreCats();
- try{const auth=google.accounts.oauth2.initTokenClient({client_id:client,scope:'https://www.googleapis.com/auth/spreadsheets',callback:async r=>{if(r.error||!r.access_token){toast('Akses Google tidak diberikan.',true);return}if(!google.accounts.oauth2.hasGrantedAllScopes(r,'https://www.googleapis.com/auth/spreadsheets')){toast('Izin Google Sheets diperlukan.',true);return}token=r.access_token;api=new Sheets(id,token);busy(true,'Membaca spreadsheet…');try{await load();connected(true);go('dashboard');toast('Terhubung ke Google Sheets.')}catch(err){disconnect(false);fail(err)}finally{busy(false)}},error_callback:()=>toast('Login dibatalkan atau popup diblokir. Coba lagi.',true)});auth.requestAccessToken({prompt:'select_account'})}catch(err){fail(err)}
-});
+ if(!same||force)clearSession();
+ settings={client,id};try{localStorage.setItem('catat.settings',JSON.stringify(settings))}catch{}restoreCats();updateConnectControls();
+ const finish=()=>{authPending=false;if($('connectGoogle'))$('connectGoogle').disabled=false;if($('switchGoogle'))$('switchGoogle').disabled=false};
+ authPending=true;if($('connectGoogle'))$('connectGoogle').disabled=true;if($('switchGoogle'))$('switchGoogle').disabled=true;
+ try{const auth=google.accounts.oauth2.initTokenClient({client_id:client,scope:SCOPE,callback:async r=>{
+  finish();
+  if(r.error||!r.access_token){toast('Akses Google tidak diberikan.',true);return}
+  if(!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE)){toast('Izin Google Sheets diperlukan.',true);return}
+  const seconds=Number(r.expires_in),expiresAt=Number.isFinite(seconds)&&seconds>0?Date.now()+seconds*1000:Infinity;
+  await connectWithToken(r.access_token,expiresAt,{renewing});
+ },error_callback:()=>{finish();toast('Login dibatalkan atau popup diblokir. Coba lagi.',true)}});
+ auth.requestAccessToken({prompt:force||!same?'select_account':''})
+ }catch(err){finish();fail(err)}
+}
+$('setup').addEventListener('submit',e=>{e.preventDefault();requestGoogle()});
+if($('switchGoogle'))$('switchGoogle').onclick=()=>requestGoogle({force:true});
+function ensureWriteSession(){if(hasActiveToken())return true;requestGoogle({renewing:true});return false}
 async function load(){const raw=await api.read();const p=parseRows(raw);items=p.items;skipped=p.skipped;refresh();set('connectionInfo',api.meta.title+' • '+api.meta.tableName+' • '+items.length+' transaksi terbaca.');set('status',skipped?skipped+' baris dilewati':'Terhubung');$('status').classList.toggle('warn',!!skipped)}
-async function sync(){if(!api||working)return;busy(true,'Sinkronisasi…');try{await load();toast(skipped?'Data diperbarui; '+skipped+' baris tidak valid dilewati.':'Data diperbarui.')}catch(err){fail(err)}finally{busy(false)}}
+async function sync(){if(working||authPending)return;if(!hasActiveToken()){requestGoogle({renewing:true});return}if(!api)return;busy(true,'Sinkronisasi…');try{await load();toast(skipped?'Data diperbarui; '+skipped+' baris tidak valid dilewati.':'Data diperbarui.')}catch(err){fail(err)}finally{busy(false)}}
 $('sync').onclick=sync;
 $('disconnect').onclick=()=>{if(confirm('Putus koneksi Google? Data di spreadsheet tetap aman.')){disconnect();toast('Koneksi diputus.')}};
 function go(p){page=p;document.querySelectorAll('.page').forEach(n=>n.hidden=n.id!==p);document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.go===p));if(p==='history')renderHistory();window.scrollTo({top:0,behavior:'instant'})}
@@ -62,23 +108,34 @@ function txRow(t,showOptions=false){
  editBtn.type=deleteBtn.type='button';editBtn.onclick=()=>{closeHistoryMenus();openEditor(t)};deleteBtn.onclick=()=>{closeHistoryMenus();deleteTransaction(t)};
  menu.append(editBtn,deleteBtn);options.append(toggle,menu);wrap.append(b,options);return wrap;
 }
-function transactions(id,list){if(!list.length){empty(id,'Belum ada transaksi pada periode ini.');return}$(id).replaceChildren(...list.map(t=>txRow(t,id==='historyList')))}
+function transactions(id,list){if(!list.length){empty(id,id==='historyList'?'Belum ada transaksi yang sesuai pada bulan ini.':'Belum ada transaksi pada periode ini.');return}$(id).replaceChildren(...list.map(t=>txRow(t,id==='historyList')))}
 function donut(groups,total){if(!groups.length||total===0){empty('categoriesChart','Belum ada pengeluaran untuk ditampilkan.');return}const top=groups.length>7?[...groups.slice(0,7),{name:'Lainnya',value:groups.slice(7).reduce((a,b)=>a+b.value,0)}]:groups;let at=0;const slices=top.map((g,i)=>{const from=at;at+=g.value/total*100;return colors[i]+' '+from+'% '+at+'%'});const wrap=el('div','chart-layout'), ring=el('div','donut');ring.style.background='conic-gradient('+slices.join(',')+')';ring.setAttribute('aria-label','Grafik proporsi pengeluaran per kategori');ring.append(el('span','donut-center',groups.length+' kategori'));const legend=el('div','legend');top.forEach((g,i)=>{const l=el('div','legend-row'),dot=el('span','dot');dot.style.background=colors[i];l.append(dot,el('span','legend-name',g.name),el('span','legend-value',Math.round(g.value/total*100)+'%'));l.title=rupiah(g.value);legend.append(l)});wrap.append(ring,legend);$('categoriesChart').replaceChildren(wrap)}
 function bars(id,data){if(!data.length){empty(id,'Belum ada data.');return}const max=Math.max(...data.map(x=>x.value),1),list=el('div','bar-list');for(const d of data){const row=el('div','bar-row'),label=el('div','bar-label'),track=el('div','track'),fill=el('div','bar-fill');label.append(el('span','',d.name),el('strong','',rupiah(d.value)));fill.style.width=(d.value/max*100)+'%';track.append(fill);row.append(label,track);list.append(row)}$(id).replaceChildren(list)}
 function renderDash(){const r=period(),selected=inRange(items,r),total=sum(selected),groups=groupBy(selected,t=>t.category),now=today(),end=r.end>now&&r.start<=now?now:r.end,days=r.valid?countDays(r.start,end):0;const avg=days?total/days:0;const label=r.valid?humanDate(r.start)+' – '+humanDate(r.end):'Pilih rentang tanggal yang valid';set('periodLabel',label);set('total',rupiah(total));set('count',selected.length);set('avg',rupiah(avg));set('insightPeriod',label);set('topCat',groups[0]?.name||'—');set('topAmount',groups.length?rupiah(groups[0].value):'Rp 0');set('dailyAvg',rupiah(avg));set('days',days+' hari kalender'+(r.end>now&&r.start<=now?' hingga hari ini':''));donut(groups,total);bars('trend',selected.length?trend(selected,r):[]);transactions('latest',selected.slice(0,5));
  const kind=$('period').value;const before=comparableRange(kind==='pickMonth'?'month':kind==='pickYear'?'year':kind,r,now);if(before){const cur=sum(inRange(items,{...r,end:before.currentEnd})),old=sum(inRange(items,before)), diff=cur-old;set('compare',old?((diff/old*100)>0?'+':'')+(diff/old*100).toFixed(1).replace('.',',')+'%':cur?'Belum ada pembanding':'Rp 0');set('compareDetail',humanDate(before.start)+' – '+humanDate(before.end)+' dibandingkan periode terpilih hingga '+humanDate(before.currentEnd)+'.');bars('comparisonBars',[{name:'Periode sebelumnya',value:old},{name:'Periode terpilih',value:cur}])}else{set('compare','—');set('compareDetail','Pilih periode tertentu untuk membandingkan.');$('comparisonBars').replaceChildren()}}
 $('period').onchange=()=>{const k=$('period').value;$('custom').hidden=k!=='custom';$('calendarChoice').hidden=k!=='pickMonth'&&k!=='pickYear';$('monthField').hidden=k==='pickYear';renderDash()};$('monthChoice').value=today().slice(5,7);$('yearChoice').value=today().slice(0,4);$('monthChoice').onchange=$('yearChoice').onchange=renderDash;$('start').value=today().slice(0,7)+'-01';$('end').value=today();$('start').onchange=$('end').onchange=renderDash;
-function renderHistory(){let q=$('search').value.trim().toLowerCase(),c=$('historyCat').value,a=$('historyFrom').value,b=$('historyTo').value;const filtered=items.filter(t=>(!c||t.category===c)&&(!a||t.date>=a)&&(!b||t.date<=b)&&(!q||[t.category,t.detail,t.account,t.date].join(' ').toLowerCase().includes(q)));set('historyCount',filtered.length+' transaksi');transactions('historyList',filtered.slice(0,shown));$('more').hidden=filtered.length<=shown}
+function renderHistory(){
+ const now=today(),r=rangeFor('month',now),key=now.slice(0,7),from=$('historyFrom'),to=$('historyTo');
+ if(historyMonthKey&&historyMonthKey!==key){from.value='';to.value='';shown=40}
+ historyMonthKey=key;if($('historyMonth'))set('historyMonth',monthLabel(now));
+ for(const field of [from,to]){field.min=r.start;field.max=r.end;if(field.value&&(field.value<r.start||field.value>r.end))field.value=''}
+ let q=$('search').value.trim().toLowerCase(),c=$('historyCat').value,a=from.value,b=to.value;
+ const filtered=inRange(items,r).filter(t=>(!c||t.category===c)&&(!a||t.date>=a)&&(!b||t.date<=b)&&(!q||[t.category,t.detail,t.account,t.date].join(' ').toLowerCase().includes(q)));
+ set('historyCount',filtered.length+' transaksi');transactions('historyList',filtered.slice(0,shown));$('more').hidden=filtered.length<=shown
+}
 ['search','historyCat','historyFrom','historyTo'].forEach(id=>$(id).addEventListener('input',()=>{shown=40;renderHistory()}));$('more').onclick=()=>{shown+=40;renderHistory()};$('clearFilters').onclick=()=>{['search','historyCat','historyFrom','historyTo'].forEach(id=>$(id).value='');shown=40;renderHistory()};
 function refresh(){updateCats();renderDash();renderHistory()}
-function openEditor(t=null){if(!api||working)return;edit=t;$('formFeedback').hidden=true;set('editorTitle',t?'Edit transaksi':'Tambah transaksi');$('delete').hidden=!t;$('amount').value=t?new Intl.NumberFormat('id-ID').format(t.amount):'';$('category').value=t?.category||'';$('date').value=t?.date||today();$('account').value=t?.account||'';$('detail').value=t?.detail||'';set('monthPreview','Periode otomatis: '+monthLabel($('date').value));let popular=[...new Set([...items.map(t=>t.category),...customCats])].slice(0,6);$('quickCats').replaceChildren(...popular.map(c=>{const b=el('button','chip',c);b.type='button';b.onclick=()=>{$('category').value=c};return b}));$('editor').showModal();$('amount').focus()}
+function openEditor(t=null){if(!api||working||authPending)return;edit=t;$('formFeedback').hidden=true;set('editorTitle',t?'Edit transaksi':'Tambah transaksi');$('delete').hidden=!t;$('amount').value=t?new Intl.NumberFormat('id-ID').format(t.amount):'';$('category').value=t?.category||'';$('date').value=t?.date||today();$('account').value=t?.account||'';$('detail').value=t?.detail||'';set('monthPreview','Periode otomatis: '+monthLabel($('date').value));let popular=[...new Set([...items.map(t=>t.category),...customCats])].slice(0,6);$('quickCats').replaceChildren(...popular.map(c=>{const b=el('button','chip',c);b.type='button';b.onclick=()=>{$('category').value=c};return b}));$('editor').showModal();$('amount').focus()}
 $('add').onclick=()=>openEditor();$('closeEditor').onclick=()=>{if(!working)$('editor').close()};$('editor').addEventListener('cancel',e=>{if(working)e.preventDefault()});$('date').onchange=()=>set('monthPreview',validDate($('date').value)?'Periode otomatis: '+monthLabel($('date').value):'');
 $('amount').addEventListener('input',e=>{const raw=e.target.value.replace(/\./g,'');if(/^\d*$/.test(raw))e.target.value=raw.replace(/\B(?=(\d{3})+(?!\d))/g,'.');else toast('Masukkan angka Rupiah tanpa tanda negatif atau desimal.',true)});
 function writeError(e){if(e.status===401){fail(e);return}toast('Belum dapat memastikan penyimpanan: '+e.message+' Periksa spreadsheet / sinkronkan sebelum mengulang.',true)}
-async function mutate(action,success){busy(true,'Menyimpan ke Google Sheets…');try{await action();$('editor').close();edit=null;try{await load();toast(success)}catch(e){toast(success+' Namun sinkronisasi belum selesai.',true);if(e.status===401)disconnect(false)}}catch(e){writeError(e)}finally{busy(false)}}
-$('transactionForm').onsubmit=e=>{e.preventDefault();if(working||!api)return;let values;try{const a=$('amount').value.replace(/\./g,'');if(!/^\d+$/.test(a))throw new Error('Nominal harus angka Rupiah positif.');values=rowValues({amount:Number(a),date:$('date').value,category:$('category').value,account:$('account').value,detail:$('detail').value})}catch(err){toast(err.message,true);return}const target=edit;mutate(()=>target?api.edit(target,values):api.add(values),target?'Perubahan disimpan.':'Transaksi tersimpan.')};
-function deleteTransaction(t){if(working||!t||!api)return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? Nilai A–F baris ini akan dikosongkan.'))mutate(()=>api.remove(t),'Transaksi dihapus.')}
+async function mutate(action,success){busy(true,'Menyimpan ke Google Sheets…');try{await action();$('editor').close();edit=null;try{await load();toast(success)}catch(e){toast(success+' Namun sinkronisasi belum selesai.',true);if(e.status===401)expireToken()}}catch(e){writeError(e)}finally{busy(false)}}
+$('transactionForm').onsubmit=e=>{e.preventDefault();if(working||authPending||!api)return;let values;try{const a=$('amount').value.replace(/\./g,'');if(!/^\d+$/.test(a))throw new Error('Nominal harus angka Rupiah positif.');values=rowValues({amount:Number(a),date:$('date').value,category:$('category').value,account:$('account').value,detail:$('detail').value})}catch(err){toast(err.message,true);return}if(!ensureWriteSession())return;const target=edit;mutate(()=>target?api.edit(target,values):api.add(values),target?'Perubahan disimpan.':'Transaksi tersimpan.')};
+function deleteTransaction(t){if(working||authPending||!t||!api)return;if(!ensureWriteSession())return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? Nilai A–F baris ini akan dikosongkan.'))mutate(()=>api.remove(t),'Transaksi dihapus.')}
 $('delete').onclick=()=>deleteTransaction(edit);
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}};window.addEventListener('appinstalled',()=>{$('install').hidden=true});
-window.addEventListener('offline',()=>{if(api){set('status','Offline');$('status').classList.add('warn')}toast('Tidak ada internet. Penyimpanan membutuhkan koneksi.',true)});window.addEventListener('online',()=>{if(api){set('status','Perlu sinkronisasi');$('status').classList.add('warn')}});
+window.addEventListener('offline',()=>{if(api){set('status','Offline');$('status').classList.add('warn')}toast('Tidak ada internet. Penyimpanan membutuhkan koneksi.',true)});window.addEventListener('online',()=>{if(api){set('status',hasActiveToken()?'Perlu sinkronisasi':'Sesi berakhir');$('status').classList.add('warn')}});
+function checkCurrentSession(){if(api&&!hasActiveToken())expireToken();if(api&&historyMonthKey!==today().slice(0,7))renderHistory()}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkCurrentSession()});window.addEventListener('pageshow',checkCurrentSession);setInterval(()=>{if(!document.hidden)checkCurrentSession()},60000);
+restoreSession();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
