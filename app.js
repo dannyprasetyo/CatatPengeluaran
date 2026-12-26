@@ -4,14 +4,28 @@ const DEFAULT_CLIENT_ID='1035714089741-l8cb7178oeh5ql4n1f90dufo6qrni088.apps.goo
 const $=s=>document.getElementById(s);
 const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
 const set=(id,v)=>$(id).textContent=v;
-const colors=['#6564e6','#34b9ae','#f0a948','#aa7ce8','#5388d7','#ed809e','#7aab65','#8f97ad'];
+const colors=Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')');
+const THEME_KEY='catat.theme';
+let currentTheme='light';
+try{if(localStorage.getItem(THEME_KEY)==='dark')currentTheme='dark'}catch{}
+function applyTheme(theme,persist=false){
+ currentTheme=theme==='dark'?'dark':'light';
+ document.documentElement.dataset.theme=currentTheme;
+ document.querySelector('meta[name="theme-color"]').content=currentTheme==='dark'?'#101421':'#f5f7fc';
+ $('darkMode')?.setAttribute('aria-checked',String(currentTheme==='dark'));
+ if(persist){try{localStorage.setItem(THEME_KEY,currentTheme)}catch{}}
+}
+applyTheme(currentTheme);
+if($('darkMode'))$('darkMode').onclick=()=>applyTheme(currentTheme==='dark'?'light':'dark',true);
+window.addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(e.newValue)});
+
 let settings={};try{settings=JSON.parse(localStorage.getItem('catat.settings')||'{}')}catch{}
 let api=null, token='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false;
 let customCats=[];function restoreCats(){try{customCats=JSON.parse(localStorage.getItem('catat.categories.'+settings.id)||'[]');if(!Array.isArray(customCats))customCats=[]}catch{customCats=[]}}
 restoreCats();
 const remembered=()=>{ $('client').value=settings.client||DEFAULT_CLIENT_ID;$('sheet').value=settings.id?'https://docs.google.com/spreadsheets/d/'+settings.id+'/edit':''};remembered();
-function toast(msg,error=false){clearTimeout(timer);const box=$('toast');box.textContent=msg;box.className=error?'error':'';box.hidden=false;if($('editor').open){$('formFeedback').textContent=msg;$('formFeedback').hidden=false;$('formFeedback').style.color=error?'#a72c40':'#157a55'}timer=setTimeout(()=>box.hidden=true,6500)}
-function busy(value,label='Memuat…'){working=value;$('busy').hidden=!value;set('busyText',label);if($('editor').open&&value){$('formFeedback').textContent=label;$('formFeedback').hidden=false;$('formFeedback').style.color='#5355c7'}['sync','save','delete','add','disconnect','closeEditor'].forEach(id=>$(id).disabled=value)}
+function toast(msg,error=false){clearTimeout(timer);const box=$('toast');box.textContent=msg;box.className=error?'error':'';box.hidden=false;if($('editor').open){$('formFeedback').textContent=msg;$('formFeedback').hidden=false;$('formFeedback').style.color=error?'var(--feedback-error)':'var(--feedback-success)'}timer=setTimeout(()=>box.hidden=true,6500)}
+function busy(value,label='Memuat…'){working=value;$('busy').hidden=!value;set('busyText',label);if($('editor').open&&value){$('formFeedback').textContent=label;$('formFeedback').hidden=false;$('formFeedback').style.color='var(--accent)'}['sync','save','delete','add','disconnect','closeEditor'].forEach(id=>$(id).disabled=value)}
 function connected(v){$('connection').hidden=v;$('workspace').hidden=!v;$('nav').hidden=!v;$('add').hidden=!v;$('sync').hidden=!v}
 connected(false);
 function fail(err){if(err.status===401){disconnect(false);toast(err.message,true)}else toast(err.message||'Terjadi kesalahan.',true)}
