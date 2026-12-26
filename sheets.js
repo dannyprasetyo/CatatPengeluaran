@@ -30,19 +30,38 @@ export class Sheets {
  }
  async values(range,render='UNFORMATTED_VALUE'){return (await this.request('/values/'+encodeURIComponent(range)+'?valueRenderOption='+render+'&dateTimeRenderOption=SERIAL_NUMBER')).values||[]}
  async inspect(){
-  const meta=await this.request('?fields='+encodeURIComponent('properties(title),sheets(properties(sheetId,title),tables(tableId,name,range))'));
+  const meta=await this.request('?fields='+encodeURIComponent('properties(title),sheets(properties(sheetId,title,gridProperties(rowCount)),tables(tableId,name,range))'));
   const s=meta.sheets?.find(x=>x.properties.title==='Pengeluaran');if(!s)throw new Error('Sheet Pengeluaran tidak ditemukan.');
   const header=(await this.values("'Pengeluaran'!A10:F10"))[0]||[];
   if(!HEADERS.every((h,i)=>String(header[i]||'').trim().toLowerCase()===h.toLowerCase()))throw new Error('Header A10:F10 berubah. Aplikasi mengunci penyimpanan untuk melindungi data.');
   const table=s.tables?.find(t=>t.range?.startRowIndex===9&&(t.range.startColumnIndex??0)===0&&t.range.endColumnIndex===6);
   if(!table)throw new Error('Tabel transaksi A10:F tidak ditemukan. Aplikasi berhenti agar tidak menimpa data.');
-  this.meta={sheetId:s.properties.sheetId,tableId:table.tableId,end:table.range.endRowIndex,title:meta.properties.title,tableName:table.name};
+  this.meta={sheetId:s.properties.sheetId,tableId:table.tableId,end:table.range.endRowIndex,rowCount:s.properties.gridProperties?.rowCount,tableRange:table.range,title:meta.properties.title,tableName:table.name};
   return this.meta;
  }
  async read(){const m=await this.inspect();return m.end>10?this.values("'Pengeluaran'!A11:F"+m.end):[]}
  async batch(requests){return this.request(':batchUpdate',{method:'POST',body:JSON.stringify({requests})})}
  cell(v){return {userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:v}}}
- async add(values){const m=await this.inspect();const cells=values.map(v=>this.cell(v));cells[0].userEnteredFormat={numberFormat:{type:'DATE',pattern:'d mmmm yyyy'}};cells[3].userEnteredFormat={numberFormat:{type:'CURRENCY',pattern:'"Rp" #,##0'}};return this.batch([{appendCells:{tableId:m.tableId,rows:[{values:cells}],fields:'userEnteredValue,userEnteredFormat.numberFormat'}}])}
+ async add(values){
+  const m=await this.inspect();
+  const occupied=r=>(r||[]).some(v=>v!==null&&v!==undefined&&v!=='');
+  const existing=m.end>10?await this.values("'Pengeluaran'!A11:F"+m.end,'FORMULA'):[];
+  let last=0;
+  existing.forEach((row,index)=>{if(occupied(row))last=index+1});
+  const row=11+last;
+  const requests=[];
+  if(row>m.end){
+   if(!Number.isInteger(m.rowCount)||row>m.rowCount+1)throw new Error('Batas tabel tidak valid. Periksa Google Sheets.');
+   if(row===m.rowCount+1)requests.push({appendDimension:{sheetId:m.sheetId,dimension:'ROWS',length:1}});
+   else if(occupied((await this.values("'Pengeluaran'!A"+row+":F"+row,'FORMULA'))[0]))throw new Error('Tabel penuh dan baris di bawahnya berisi data. Perluas tabel di Google Sheets terlebih dahulu.');
+   requests.push({updateTable:{table:{tableId:m.tableId,range:{...m.tableRange,sheetId:m.sheetId,endRowIndex:row}},fields:'range'}});
+  }else if(occupied((await this.values("'Pengeluaran'!A"+row+":F"+row,'FORMULA'))[0]))throw new Error('Baris tujuan sudah terisi. Muat ulang sebelum menyimpan.');
+  const start={sheetId:m.sheetId,rowIndex:row-1,columnIndex:0};
+  requests.push({updateCells:{start,rows:[{values:values.map(v=>this.cell(v))}],fields:'userEnteredValue'}});
+  requests.push({updateCells:{start,rows:[{values:[{userEnteredFormat:{numberFormat:{type:'DATE',pattern:'d mmmm yyyy'}}}]}],fields:'userEnteredFormat.numberFormat'}});
+  requests.push({updateCells:{start:{...start,columnIndex:3},rows:[{values:[{userEnteredFormat:{numberFormat:{type:'CURRENCY',pattern:'"Rp" #,##0'}}}]}],fields:'userEnteredFormat.numberFormat'}});
+  return this.batch(requests);
+ }
  async checkRow(t){
   const m=await this.inspect();if(!Number.isInteger(t.row)||t.row<11||t.row>m.end)throw new Error('Baris sudah berpindah. Muat ulang data.');
   const range="'Pengeluaran'!A"+t.row+":F"+t.row;
