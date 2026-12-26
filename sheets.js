@@ -2,10 +2,31 @@ import {HEADERS,sameRow} from './model.js';
 const root='https://sheets.googleapis.com/v4/spreadsheets/';
 export const extractId=s=>{const v=s.trim();return v.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/)?.[1]||(/^[\w-]{20,}$/.test(v)?v:'')};
 export class Sheets {
- constructor(id,token,fetcher=fetch){this.base=root+encodeURIComponent(id);this.token=token;this.fetcher=fetcher}
+ constructor(id,token,fetcher=(url,options)=>globalThis.fetch(url,options)){this.base=root+encodeURIComponent(id);this.token=token;this.fetcher=fetcher}
  async request(path='',options={}){
-  let res;try{res=await this.fetcher(this.base+path,{...options,cache:'no-store',headers:{Authorization:'Bearer '+this.token,'Content-Type':'application/json',...options.headers}})}catch{throw new Error('Jaringan tidak dapat dihubungi. Muat ulang sebelum mencoba menyimpan lagi.')}
-  const body=await res.json().catch(()=>({}));if(!res.ok){const e=new Error(res.status===401?'Sesi Google berakhir. Hubungkan akun kembali.':res.status===403?'Akses Google Sheets ditolak. Periksa izin dan pengaktifan Sheets API.':body.error?.message||'Google Sheets tidak dapat diakses ('+res.status+').');e.status=res.status;throw e}return body;
+  const read=(!options.method||options.method==='GET');
+  const headers={Authorization:'Bearer '+this.token,...(options.body!==undefined?{'Content-Type':'application/json'}:{}),...options.headers};
+  const request=this.fetcher;
+  let res;
+  for(let attempt=0;attempt<(read?2:1);attempt++){
+   try{res=await request(this.base+path,{...options,cache:'no-store',mode:'cors',credentials:'omit',headers})}
+   catch(cause){
+    if(read&&attempt===0){await new Promise(resolve=>setTimeout(resolve,600));continue}
+    const offline=typeof navigator!=='undefined'&&navigator.onLine===false;
+    const detail=cause instanceof Error?cause.message:'Koneksi gagal';
+    throw new Error(offline?'HP sedang offline. Aktifkan internet lalu hubungkan ulang.':read?'Google Sheets API tidak bisa dihubungi ('+detail+'). Periksa internet lalu hubungkan ulang.':'Koneksi terputus saat menyimpan ('+detail+'). Muat ulang dan periksa spreadsheet sebelum mencoba kembali.',{cause});
+   }
+   if(read&&attempt===0&&(res.status===429||res.status>=500)){await new Promise(resolve=>setTimeout(resolve,600));continue}
+   break;
+  }
+  const body=await res.json().catch(()=>({}));
+  if(!res.ok){
+   const detail=typeof body.error?.message==='string'?body.error.message:'';
+   let msg=res.status===401?'Sesi Google berakhir. Hubungkan akun kembali.':res.status===403?'Google Sheets menolak akses. Periksa izin akun, Test user, dan Sheets API.':res.status===404?'Spreadsheet tidak ditemukan. Pastikan tautan dan izin akses benar.':'Google Sheets tidak dapat diakses ('+res.status+').';
+   if(detail)msg+=' '+detail;
+   const e=new Error(msg);e.status=res.status;throw e;
+  }
+  return body;
  }
  async values(range,render='UNFORMATTED_VALUE'){return (await this.request('/values/'+encodeURIComponent(range)+'?valueRenderOption='+render+'&dateTimeRenderOption=SERIAL_NUMBER')).values||[]}
  async inspect(){
