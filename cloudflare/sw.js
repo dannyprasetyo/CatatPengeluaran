@@ -1,4 +1,4 @@
-const CACHE='catat-private-v4';
+const CACHE='catat-private-v5';
 const ROOT=new URL('./',self.registration.scope);
 const ASSETS=['./','./styles.css','./app.js','./model.js','./browser-sheets.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'].map(p=>new URL(p,ROOT).href);
 const OFFLINE_HTML='<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Catat — Koneksi terputus</title><style>body{font:16px system-ui;max-width:420px;margin:15vh auto;padding:24px;color:#253047;background:#f5f6fb}a{display:block;text-align:center;background:#5551c9;color:white;padding:16px;border-radius:12px;text-decoration:none}@media(prefers-color-scheme:dark){body{background:#171923;color:#e6e8f4}}</style><h1>Koneksi terputus</h1><p>Catat belum bisa terhubung. Periksa internet, lalu coba buka kembali. Data di Google Sheets tidak berubah.</p><a href="./">Coba lagi</a></html>';
