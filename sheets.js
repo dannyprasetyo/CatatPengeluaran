@@ -70,5 +70,16 @@ export class Sheets {
   return {m,range}
  }
  async edit(t,values){const {m}=await this.checkRow(t);let cells=values.map(v=>this.cell(v));cells[0].userEnteredFormat={numberFormat:{type:'DATE',pattern:'d mmmm yyyy'}};cells[3].userEnteredFormat={numberFormat:{type:'CURRENCY',pattern:'"Rp" #,##0'}};return this.batch([{updateCells:{start:{sheetId:m.sheetId,rowIndex:t.row-1,columnIndex:0},rows:[{values:cells}],fields:'userEnteredValue'}},{updateCells:{start:{sheetId:m.sheetId,rowIndex:t.row-1,columnIndex:0},rows:[{values:[{userEnteredFormat:{numberFormat:{type:'DATE',pattern:'d mmmm yyyy'}}}]}],fields:'userEnteredFormat.numberFormat'}}])}
- async remove(t){const {range}=await this.checkRow(t);return this.request('/values/'+encodeURIComponent(range)+':clear',{method:'POST',body:'{}'})}
+ async remove(t){
+  const {m}=await this.checkRow(t);
+  // Remove an entire table row (A:F), not the whole spreadsheet row.
+  // Do not shift unrelated data located below this table.
+  if(!Number.isInteger(m.rowCount)||!Number.isInteger(m.end)||m.end>m.rowCount)throw new Error('Batas tabel tidak valid. Periksa Google Sheets.');
+  if(m.end<m.rowCount){
+   const below=await this.values("'Pengeluaran'!A"+(m.end+1)+":F"+m.rowCount,'FORMULA');
+   if(below.some(row=>row.some(v=>v!==null&&v!==undefined&&v!=='')))throw new Error('Ada data di bawah tabel. Hapus melalui Google Sheets agar data lain tidak bergeser.');
+  }
+  const range={sheetId:m.sheetId,startRowIndex:t.row-1,endRowIndex:t.row,startColumnIndex:0,endColumnIndex:6};
+  return this.batch([{deleteRange:{range,shiftDimension:'ROWS'}}]);
+ }
 }
