@@ -19,7 +19,7 @@ if($('darkMode'))$('darkMode').onclick=()=>applyTheme(currentTheme==='dark'?'lig
 window.addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(e.newValue)});
 
 const settings={id:'private-sheet'};
-let api=null, authPending=false, historyMonthKey='', historySelection='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false;
+let api=null, authPending=false, historyMonthKey='', historySelection='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false, needsSync=false;
 let customCats=[];function restoreCats(){try{customCats=JSON.parse(localStorage.getItem('catat.categories.'+settings.id)||'[]');if(!Array.isArray(customCats))customCats=[]}catch{customCats=[]}}
 restoreCats();
 function toast(msg,error=false){clearTimeout(timer);const box=$('toast');box.textContent=msg;box.className=error?'error':'';box.hidden=false;if($('editor').open){$('formFeedback').textContent=msg;$('formFeedback').hidden=false;$('formFeedback').style.color=error?'var(--feedback-error)':'var(--feedback-success)'}timer=setTimeout(()=>box.hidden=true,6500)}
@@ -38,8 +38,8 @@ async function restoreSession(){
 }
 $('setup').onsubmit=e=>{e.preventDefault();if(working||authPending)return;authPending=true;window.location.assign('./auth/login')};
 $('retryConnection').onclick=restoreSession;
-function ensureWriteSession(){return !!api}
-async function load(){const raw=await api.read();const p=parseRows(raw);items=p.items;skipped=p.skipped;refresh();set('connectionInfo',api.meta.title+' • '+api.meta.tableName+' • '+items.length+' transaksi terbaca.');set('status',skipped?skipped+' baris dilewati':'Terhubung');$('status').classList.toggle('warn',!!skipped)}
+function ensureWriteSession(){if(needsSync){toast('Tekan Sinkronisasi untuk memastikan data terbaru sebelum mengubah transaksi.',true);return false}return !!api}
+async function load(){const raw=await api.read();const p=parseRows(raw);items=p.items;skipped=p.skipped;needsSync=false;refresh();set('connectionInfo',api.meta.title+' • '+api.meta.tableName+' • '+items.length+' transaksi terbaca.');set('status',skipped?skipped+' baris dilewati':'Terhubung');$('status').classList.toggle('warn',!!skipped)}
 async function sync(){if(working||authPending)return;if(!api)return;busy(true,'Sinkronisasi…');try{await load();toast(skipped?'Data diperbarui; '+skipped+' baris tidak valid dilewati.':'Data diperbarui.')}catch(err){fail(err)}finally{busy(false)}}
 $('sync').onclick=sync;
 $('disconnect').onclick=async()=>{if(working||!confirm('Keluar dari aplikasi? Data di Google Sheets tetap aman.'))return;busy(true,'Mengakhiri sesi…');try{await requestApi('./auth/logout',{method:'POST'});clearWorkspace();toast('Berhasil keluar.')}catch(err){fail(err)}finally{busy(false)}};
@@ -104,9 +104,9 @@ function openEditor(t=null){if(!api||working||authPending)return;edit=t;$('formF
 $('add').onclick=()=>openEditor();$('closeEditor').onclick=()=>{if(!working)$('editor').close()};$('editor').addEventListener('cancel',e=>{if(working)e.preventDefault()});$('date').onchange=()=>set('monthPreview',validDate($('date').value)?'Periode otomatis: '+monthLabel($('date').value):'');
 $('amount').addEventListener('input',e=>{const raw=e.target.value.replace(/\./g,'');if(/^\d*$/.test(raw))e.target.value=raw.replace(/\B(?=(\d{3})+(?!\d))/g,'.');else toast('Masukkan angka Rupiah tanpa tanda negatif atau desimal.',true)});
 function writeError(e){if(e.status===401){fail(e);return}toast('Belum dapat memastikan penyimpanan: '+e.message+' Periksa spreadsheet / sinkronkan sebelum mengulang.',true)}
-async function mutate(action,success){busy(true,'Menyimpan ke Google Sheets…');try{await action();$('editor').close();edit=null;try{await load();toast(success)}catch(e){toast(success+' Namun sinkronisasi belum selesai.',true);if(e.status===401)clearWorkspace()}}catch(e){writeError(e)}finally{busy(false)}}
+async function mutate(action,success){needsSync=true;busy(true,'Menyimpan ke Google Sheets…');try{await action();$('editor').close();edit=null;try{await load();toast(success)}catch(e){toast('Perubahan dikirim, tetapi data terbaru belum dapat diverifikasi. Tekan Sinkronisasi sebelum melanjutkan.',true);if(e.status===401)clearWorkspace()}}catch(e){writeError(e)}finally{busy(false)}}
 $('transactionForm').onsubmit=e=>{e.preventDefault();if(working||authPending||!api)return;let values;try{const a=$('amount').value.replace(/\./g,'');if(!/^\d+$/.test(a))throw new Error('Nominal harus angka Rupiah positif.');values=rowValues({amount:Number(a),date:$('date').value,category:$('category').value,account:$('account').value,detail:$('detail').value})}catch(err){toast(err.message,true);return}if(!ensureWriteSession())return;const target=edit;mutate(()=>target?api.edit(target,values):api.add(values),target?'Perubahan disimpan.':'Transaksi tersimpan.')};
-function deleteTransaction(t){if(working||authPending||!t||!api)return;if(!ensureWriteSession())return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? Nilai A–F baris ini akan dikosongkan.'))mutate(()=>api.remove(t),'Transaksi dihapus.')}
+function deleteTransaction(t){if(working||authPending||!t||!api)return;if(!ensureWriteSession())return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? Baris transaksi akan dihapus dari tabel Google Sheets.'))mutate(()=>api.remove(t),'Transaksi dihapus.')}
 $('delete').onclick=()=>deleteTransaction(edit);
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}};window.addEventListener('appinstalled',()=>{$('install').hidden=true});
 window.addEventListener('offline',()=>{if(api){set('status','Offline');$('status').classList.add('warn')}toast('Tidak ada internet. Penyimpanan membutuhkan koneksi.',true)});window.addEventListener('online',()=>{if(api){set('status','Perlu sinkronisasi');$('status').classList.add('warn')}});
