@@ -1,8 +1,9 @@
-import {HEADERS,sameRow} from './model.js';
+import {HEADERS,sameRow,dateFrom,amountFrom} from './model.js';
 const root='https://sheets.googleapis.com/v4/spreadsheets/';
 export const extractId=s=>{const v=s.trim();return v.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/)?.[1]||(/^[\w-]{20,}$/.test(v)?v:'')};
 export class Sheets {
- constructor(id,token,fetcher=(url,options)=>globalThis.fetch(url,options)){this.base=root+encodeURIComponent(id);this.token=token;this.fetcher=fetcher}
+ constructor(id,token,fetcher=(url,options)=>globalThis.fetch(url,options)){this.base=root+encodeURIComponent(id);this.token=token;this.fetcher=fetcher;this.width=6;this.last='F'}
+ useCreators(){this.width=7;this.last='G';return this}
  async request(path='',options={}){
   const read=(!options.method||options.method==='GET');
   const headers={Authorization:'Bearer '+this.token,...(options.body!==undefined?{'Content-Type':'application/json'}:{}),...options.headers};
@@ -32,20 +33,37 @@ export class Sheets {
  async inspect(){
   const meta=await this.request('?fields='+encodeURIComponent('properties(title),sheets(properties(sheetId,title,gridProperties(rowCount)),tables(tableId,name,range))'));
   const s=meta.sheets?.find(x=>x.properties.title==='Pengeluaran');if(!s)throw new Error('Sheet Pengeluaran tidak ditemukan.');
-  const header=(await this.values("'Pengeluaran'!A10:F10"))[0]||[];
-  if(!HEADERS.every((h,i)=>String(header[i]||'').trim().toLowerCase()===h.toLowerCase()))throw new Error('Header A10:F10 berubah. Aplikasi mengunci penyimpanan untuk melindungi data.');
-  const table=s.tables?.find(t=>t.range?.startRowIndex===9&&(t.range.startColumnIndex??0)===0&&t.range.endColumnIndex===6);
+  const header=(await this.values("'Pengeluaran'!A10:"+this.last+"10"))[0]||[];
+  if(!(this.width===7?[...HEADERS,"Created By"]:HEADERS).every((h,i)=>String(header[i]||'').trim().toLowerCase()===h.toLowerCase()))throw new Error('Header A10:F10 berubah. Aplikasi mengunci penyimpanan untuk melindungi data.');
+  const table=s.tables?.find(t=>t.range?.startRowIndex===9&&(t.range.startColumnIndex??0)===0&&t.range.endColumnIndex===this.width);
   if(!table)throw new Error('Tabel transaksi A10:F tidak ditemukan. Aplikasi berhenti agar tidak menimpa data.');
   this.meta={sheetId:s.properties.sheetId,tableId:table.tableId,end:table.range.endRowIndex,rowCount:s.properties.gridProperties?.rowCount,tableRange:table.range,title:meta.properties.title,tableName:table.name};
   return this.meta;
  }
- async read(){const m=await this.inspect();return m.end>10?this.values("'Pengeluaran'!A11:F"+m.end):[]}
+ async migrateCreators(){
+  let m;try{m=await this.inspect()}catch(e){
+   this.useCreators();await this.verifyCreators();return;
+  }
+  const old=m.end>10?await this.values("'Pengeluaran'!A11:F"+m.end):[];
+  const target=await this.values("'Pengeluaran'!G10:G"+m.end,"FORMULA");
+  if(target.some(r=>r.some(v=>v!==null&&v!==undefined&&v!=='')))throw new Error('Kolom G sudah berisi data. Migrasi dibatalkan agar data tidak tertimpa.');
+  const occupied=r=>r.some(v=>v!==null&&v!==undefined&&v!=='');
+  for(const r of old){if(occupied(r)&&(!dateFrom(r[0])||!Number.isFinite(amountFrom(r[3]))||amountFrom(r[3])<0))throw new Error('Ada baris lama yang tidak valid. Periksa tabel sebelum migrasi.');}
+  const rows=old.map(r=>({values:[occupied(r)?this.cell('Danny'):{}]}));
+  const requests=[{updateTable:{table:{tableId:m.tableId,range:{...m.tableRange,endColumnIndex:7}},fields:'range'}},{updateCells:{start:{sheetId:m.sheetId,rowIndex:9,columnIndex:6},rows:[{values:[this.cell('Created By')]},...rows],fields:'userEnteredValue'}}];
+  await this.batch(requests);
+  this.useCreators();await this.verifyCreators();
+ }
+ async verifyCreators(){
+  const rows=await this.read();for(const r of rows){const occupied=r.slice(0,6).some(v=>v!==null&&v!==undefined&&v!=='');if(occupied&&r[6]!=='Danny'||!occupied&&r[6])throw new Error('Kolom Created By belum valid. Migrasi tidak diaktifkan.');}
+ }
+ async read(){const m=await this.inspect();return m.end>10?this.values("'Pengeluaran'!A11:"+this.last+m.end):[]}
  async batch(requests){return this.request(':batchUpdate',{method:'POST',body:JSON.stringify({requests})})}
  cell(v){return {userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:v}}}
  async add(values){
   const m=await this.inspect();
   const occupied=r=>(r||[]).some(v=>v!==null&&v!==undefined&&v!=='');
-  const existing=m.end>10?await this.values("'Pengeluaran'!A11:F"+m.end,'FORMULA'):[];
+  const existing=m.end>10?await this.values("'Pengeluaran'!A11:"+this.last+m.end,'FORMULA'):[];
   let last=0;
   existing.forEach((row,index)=>{if(occupied(row))last=index+1});
   const row=11+last;
@@ -53,9 +71,9 @@ export class Sheets {
   if(row>m.end){
    if(!Number.isInteger(m.rowCount)||row>m.rowCount+1)throw new Error('Batas tabel tidak valid. Periksa Google Sheets.');
    if(row===m.rowCount+1)requests.push({appendDimension:{sheetId:m.sheetId,dimension:'ROWS',length:1}});
-   else if(occupied((await this.values("'Pengeluaran'!A"+row+":F"+row,'FORMULA'))[0]))throw new Error('Tabel penuh dan baris di bawahnya berisi data. Perluas tabel di Google Sheets terlebih dahulu.');
+   else if(occupied((await this.values("'Pengeluaran'!A"+row+":"+this.last+row,'FORMULA'))[0]))throw new Error('Tabel penuh dan baris di bawahnya berisi data. Perluas tabel di Google Sheets terlebih dahulu.');
    requests.push({updateTable:{table:{tableId:m.tableId,range:{...m.tableRange,sheetId:m.sheetId,endRowIndex:row}},fields:'range'}});
-  }else if(occupied((await this.values("'Pengeluaran'!A"+row+":F"+row,'FORMULA'))[0]))throw new Error('Baris tujuan sudah terisi. Muat ulang sebelum menyimpan.');
+  }else if(occupied((await this.values("'Pengeluaran'!A"+row+":"+this.last+row,'FORMULA'))[0]))throw new Error('Baris tujuan sudah terisi. Muat ulang sebelum menyimpan.');
   const start={sheetId:m.sheetId,rowIndex:row-1,columnIndex:0};
   requests.push({updateCells:{start,rows:[{values:values.map(v=>this.cell(v))}],fields:'userEnteredValue'}});
   requests.push({updateCells:{start,rows:[{values:[{userEnteredFormat:{numberFormat:{type:'DATE',pattern:'d mmmm yyyy'}}}]}],fields:'userEnteredFormat.numberFormat'}});
@@ -64,8 +82,8 @@ export class Sheets {
  }
  async checkRow(t){
   const m=await this.inspect();if(!Number.isInteger(t.row)||t.row<11||t.row>m.end)throw new Error('Baris sudah berpindah. Muat ulang data.');
-  const range="'Pengeluaran'!A"+t.row+":F"+t.row;
-  const actual=(await this.values(range))[0]||[];if(!sameRow(actual,t.raw))throw new Error('Transaksi sudah berubah di spreadsheet. Muat ulang dan pilih kembali.');
+  const range="'Pengeluaran'!A"+t.row+":"+this.last+t.row;
+  const actual=(await this.values(range))[0]||[];if(!sameRow(actual,t.raw,this.width))throw new Error('Transaksi sudah berubah di spreadsheet. Muat ulang dan pilih kembali.');
   const entered=(await this.values(range,'FORMULA'))[0]||[];if(entered.some(v=>typeof v==='string'&&v.startsWith('=')))throw new Error('Baris mengandung rumus atau teks berawalan =. Ubah langsung melalui Google Sheets.');
   return {m,range}
  }
@@ -76,10 +94,11 @@ export class Sheets {
   // Do not shift unrelated data located below this table.
   if(!Number.isInteger(m.rowCount)||!Number.isInteger(m.end)||m.end>m.rowCount)throw new Error('Batas tabel tidak valid. Periksa Google Sheets.');
   if(m.end<m.rowCount){
-   const below=await this.values("'Pengeluaran'!A"+(m.end+1)+":F"+m.rowCount,'FORMULA');
+   const below=await this.values("'Pengeluaran'!A"+(m.end+1)+":"+this.last+m.rowCount,'FORMULA');
    if(below.some(row=>row.some(v=>v!==null&&v!==undefined&&v!=='')))throw new Error('Ada data di bawah tabel. Hapus melalui Google Sheets agar data lain tidak bergeser.');
   }
-  const range={sheetId:m.sheetId,startRowIndex:t.row-1,endRowIndex:t.row,startColumnIndex:0,endColumnIndex:6};
+  const range={sheetId:m.sheetId,startRowIndex:t.row-1,endRowIndex:t.row,startColumnIndex:0,endColumnIndex:this.width};
   return this.batch([{deleteRange:{range,shiftDimension:'ROWS'}}]);
  }
 }
+

@@ -25,5 +25,21 @@
   "vars": {
     "APP_ORIGIN": "https://catat-pengeluaran.setyo-danny95.workers.dev",
     "GOOGLE_CLIENT_ID": "1035714089741-l8cb7178oeh5ql4n1f90dufo6qrni088.apps.googleusercontent.com"
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WRITER",
+        "class_name": "SheetWriter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-catkeu",
+      "new_sqlite_classes": [
+        "SheetWriter"
+      ]
+    }
+  ]
 }

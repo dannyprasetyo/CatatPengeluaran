@@ -463,3 +463,12 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .history-day .tx-more{width:34px;min-height:44px}
 .history-day .tx-options:has(.tx-more[aria-expanded="true"]){z-index:13}
 @media(max-width:360px){.history-day{padding-inline:10px}.history-day .tx{gap:7px}.history-day .tx-icon{width:34px;height:34px;flex-basis:34px}.history-day .tx-more{width:30px}.history-day .tx-amount{font-size:.8rem}.history-filter-button{padding-inline:11px}}
+
+/* CatKeu: user scope and admin controls inherit the selected skin. */
+#memberForm{display:grid;gap:10px;margin:12px 0}
+#memberAdmin h3{margin-top:16px}
+.member-identity{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+#memberList .reference-row{gap:10px;align-items:center}
+#memberList .secondary{width:auto;min-width:100px;font-size:.78rem;flex-shrink:0;padding:10px}
+#refreshMembers{margin-top:12px}
+#dashUserField,#insightUserField,#historyUserField{margin-bottom:10px}

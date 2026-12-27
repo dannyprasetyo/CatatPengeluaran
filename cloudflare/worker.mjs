@@ -1,3 +1,4 @@
+import {owner,enabled,initMembers,findMember,members,serviceToken} from './members.mjs';
 import {Sheets} from '../sheets.js';
 import {dateFrom,rowValues} from '../model.js';
 
@@ -29,8 +30,8 @@ async function unseal(env,value,sessionId){const [iv,cipher]=value.split('.');re
 async function tokenRequest(params){let r;try{r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(params)})}catch{bad(502,'Google sedang tidak dapat dihubungi. Coba kembali.')}
 const data=await r.json().catch(()=>({}));if(!r.ok){if(data.error==='invalid_grant')bad(401,'Izin Google telah berakhir. Masuk kembali.');bad(502,'Token Google tidak dapat diperbarui. Coba kembali.')}if(!data.access_token||!Number.isFinite(Number(data.expires_in))||Number(data.expires_in)<=0)bad(502,'Respons autentikasi Google tidak valid.');return data}
 function credentials(env){return {client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET}}
-async function login(req,env,origin){const state=random(),verifier=random(),challenge=await digest(verifier);
- const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');url.search=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:origin+'/auth/callback',response_type:'code',scope:'openid email '+SCOPE,access_type:'offline',prompt:'consent select_account',state,code_challenge:challenge,code_challenge_method:'S256'});
+async function login(req,env,origin){const state=random(),verifier=random(),challenge=await digest(verifier),multi=await enabled(env);
+ const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');url.search=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:origin+'/auth/callback',response_type:'code',scope:multi?'openid email':'openid email '+SCOPE,access_type:'offline',prompt:multi?'select_account':'consent select_account',state,code_challenge:challenge,code_challenge_method:'S256'});
  return redirect(url.href,[cookie(FLOW,state+'.'+verifier,AUTH_TTL)])}
 async function createTable(env){await env.DB.prepare('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, refresh_token TEXT NOT NULL, access_token TEXT NOT NULL, token_expires INTEGER NOT NULL, expires_at INTEGER NOT NULL)').run()}
 async function callback(req,env,origin,url){
@@ -40,7 +41,15 @@ async function callback(req,env,origin,url){
   const who=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{authorization:'Bearer '+t.access_token}});
   if(!who.ok)return oauthError(origin,'identity');
   const user=await who.json();
-  if(user.email_verified!==true||typeof user.email!=='string'||user.email.toLowerCase()!==env.OWNER_EMAIL.trim().toLowerCase())return oauthError(origin,'owner');
+  if(user.email_verified!==true||typeof user.email!=='string')return oauthError(origin,'owner');
+  if(await enabled(env)){
+   await createTable(env);
+   const member=await findMember(env,user.email.toLowerCase());if(!member)return oauthError(origin,'owner');
+   const sid=random(),id=await digest(sid),now=Date.now();
+   await env.DB.batch([env.DB.prepare('DELETE FROM catkeu_identity WHERE expires_at<=?').bind(now),env.DB.prepare('INSERT INTO catkeu_identity (id,email,expires_at) VALUES (?,?,?)').bind(id,member.email,now+TTL*1000)]);
+   return redirect(origin+'/',[cookie(FLOW,'',0),cookie(COOKIE,sid,TTL)]);
+  }
+  if(user.email.toLowerCase()!==owner(env).email)return oauthError(origin,'owner');
   if(!t.refresh_token||!String(t.scope||'').split(' ').includes(SCOPE))return oauthError(origin,'permission');
   // Confirm the intended spreadsheet and schema before creating the authenticated session.
   await new Sheets(env.SPREADSHEET_ID,t.access_token).inspect();
@@ -56,16 +65,22 @@ async function callback(req,env,origin,url){
 async function session(req,env){
  const sid=getCookie(req,COOKIE);if(!/^[A-Za-z0-9_-]{43}$/.test(sid))bad(401,'Masuk dengan Google terlebih dahulu.');
  const id=await digest(sid);
+ const multi=await enabled(env);
+ if(multi){
+  const identity=await env.DB.prepare('SELECT email,expires_at FROM catkeu_identity WHERE id=?').bind(id).first();
+  if(identity){const user=await findMember(env,identity.email);if(!user||identity.expires_at<=Date.now())bad(401,'Akun tidak aktif atau sesi berakhir.');return {id,user,multi:true};}
+ }
  const row=await env.DB.prepare('SELECT * FROM sessions WHERE id = ?').bind(id).first();
  if(!row||row.expires_at<=Date.now()){if(row)await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(id).run();bad(401,'Sesi berakhir. Masuk kembali.')}
- if(row.token_expires>Date.now()+60000)return {id,token:await unseal(env,row.access_token,id)};
+ if(multi)return {id,user:owner(env),multi:true};
+ if(row.token_expires>Date.now()+60000)return {id,user:owner(env),multi:false,token:await unseal(env,row.access_token,id)};
  let t;try{t=await tokenRequest({...credentials(env),refresh_token:await unseal(env,row.refresh_token,id),grant_type:'refresh_token'})}
  catch(e){if(e.status===401)await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(id).run();throw e}
  const refresh=t.refresh_token?await seal(env,t.refresh_token,id):row.refresh_token;
  await env.DB.prepare('UPDATE sessions SET refresh_token=?,access_token=?,token_expires=? WHERE id=?').bind(refresh,await seal(env,t.access_token,id),Date.now()+Number(t.expires_in)*1000,id).run();
- return {id,token:t.access_token}
+ return {id,user:owner(env),multi:false,token:t.access_token}
 }
-async function logout(req,env){const sid=getCookie(req,COOKIE);if(/^[A-Za-z0-9_-]{43}$/.test(sid))await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(await digest(sid)).run();return json({ok:true},200,{'set-cookie':cookie(COOKIE,'',0)})}
+async function logout(req,env){const sid=getCookie(req,COOKIE);if(/^[A-Za-z0-9_-]{43}$/.test(sid)){const id=await digest(sid);await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(id).run();if(await enabled(env))await env.DB.prepare('DELETE FROM catkeu_identity WHERE id=?').bind(id).run();}return json({ok:true},200,{'set-cookie':cookie(COOKIE,'',0)})}
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))bad(415,'Format permintaan tidak valid.');const text=await req.text();if(text.length>32768)bad(413,'Data terlalu besar.');try{return JSON.parse(text)}catch{bad(400,'Permintaan tidak valid.')}}
 const INITIAL_CATEGORIES=["Belanja Dapur","Elektronik & Gadget","Hiburan & Game","Hunian & Tagihan","Kantor","Kebutuhan Rumah Tangga","Kesehatan","Makan Utama","Makanan Ringan","Pakaian & Aksesori","Parkir","Pendidikan & Administrasi","Perawatan Diri","Perawatan Kendaraan","Perjalanan & Mudik","Pulsa & Internet","Transportasi"];
 async function readCategories(env){
@@ -77,7 +92,7 @@ async function readCategories(env){
 }
 function categoryName(value){if(typeof value!=='string')bad(400,'Nama kategori tidak valid.');const name=value.trim();if(!name||name.length>100||/[\u0000-\u001f\u007f]/.test(name))bad(400,'Nama kategori tidak valid.');return name}
 async function categories(req,env){
- await session(req,env);
+ const auth=await session(req,env);if(req.method!=='GET'&&auth.user.role!=='admin')bad(403,'Hanya admin dapat mengubah kategori.');
  const {names,stored}=await readCategories(env);
  if(req.method==='GET')return json({categories:names});
  const data=await body(req),name=categoryName(data?.name),index=names.findIndex(n=>n.toLowerCase()===name.toLowerCase());
@@ -98,20 +113,53 @@ function validatedValues(values){
  if(!Array.isArray(values)||values.length!==6||typeof values[0]!=='number'||typeof values[1]!=='string'||typeof values[2]!=='string'||typeof values[3]!=='number'||typeof values[4]!=='string')bad(400,'Format transaksi tidak valid.');
  try{return rowValues({date:dateFrom(values[0]),category:values[1],detail:values[2],amount:values[3],account:values[4]})}catch(e){bad(400,e.message)}
 }
-function validatedTarget(target){if(!target||!Number.isSafeInteger(target.row)||target.row<11||!Array.isArray(target.raw)||target.raw.length!==6||!target.raw.every(v=>typeof v==='string'||typeof v==='number'||typeof v==='boolean'||v===null))bad(400,'Data transaksi tidak valid.');return {row:target.row,raw:target.raw}}
+function validatedTarget(target,width=6){if(!target||!Number.isSafeInteger(target.row)||target.row<11||!Array.isArray(target.raw)||target.raw.length!==width||!target.raw.every(v=>typeof v==='string'||typeof v==='number'||typeof v==='boolean'||v===null))bad(400,'Data transaksi tidak valid.');return {row:target.row,raw:target.raw}}
 async function transactions(req,env){
- const auth=await session(req,env),sheets=new Sheets(env.SPREADSHEET_ID,auth.token);
+ let auth=await session(req,env);
+ if(!auth.multi&&req.method==='GET'&&env.GOOGLE_SERVICE_ACCOUNT_JSON&&await env.DB.prepare('SELECT id FROM catkeu_multiuser WHERE id=2').first()){
+  try{await new Sheets(env.SPREADSHEET_ID,await serviceToken(env)).useCreators().verifyCreators();await env.DB.prepare('INSERT OR IGNORE INTO catkeu_multiuser (id) VALUES (1)').run();auth={...auth,multi:true};}catch{}
+ }
+ let token=auth.token;
+ if(auth.multi){try{token=await serviceToken(env)}catch{bad(503,'Koneksi service account belum tersedia. Hubungi admin.');}}
+ const sheets=new Sheets(env.SPREADSHEET_ID,token);if(auth.multi)sheets.useCreators();
+ const targetFor=data=>{const t=validatedTarget(data?.target,auth.multi?7:6);if(auth.user.role!=='admin'&&t.raw[6]!==auth.user.name)bad(403,'Anda hanya dapat mengubah transaksi sendiri.');return t;};
  try{
- if(req.method==='GET'){const rows=await sheets.read();const {names}=await readCategories(env);return json({rows,categories:names,meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
+ if(req.method==='GET'){const rows=await sheets.read();const {names}=await readCategories(env);return json({rows,categories:names,me:{name:auth.user.name,role:auth.user.role},multiuser:auth.multi,canActivate:!!env.GOOGLE_SERVICE_ACCOUNT_JSON&&!auth.multi,users:auth.multi?(await members(env)).map(u=>({name:u.name,active:u.active})):[],meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
  const data=await body(req);
- if(req.method==='POST')await sheets.add(await checkCategory(env,validatedValues(data?.values)));
- else if(req.method==='PATCH'){const target=validatedTarget(data?.target);await sheets.edit(target,await checkCategory(env,validatedValues(data?.values),target))}
- else if(req.method==='DELETE')await sheets.remove(validatedTarget(data?.target));
+ if(req.method==='POST'){const v=await checkCategory(env,validatedValues(data?.values));await sheets.add(auth.multi?[...v,auth.user.name]:v);}
+ else if(req.method==='PATCH'){const target=targetFor(data);await sheets.edit(target,await checkCategory(env,validatedValues(data?.values),target))}
+ else if(req.method==='DELETE')await sheets.remove(targetFor(data));
  else bad(405,'Metode tidak didukung.');
  return json({ok:true});
- }catch(e){if(e instanceof HttpError)throw e;if(e.status===401){await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(auth.id).run();bad(401,'Izin Google berakhir. Masuk kembali.')}bad(e.status===403?403:409,e.message||'Google Sheets tidak dapat diakses.')}
+ }catch(e){if(e instanceof HttpError)throw e;if(e.status===401&&auth.multi)bad(503,'Izin service account bermasalah. Hubungi admin.');if(e.status===401){await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(auth.id).run();bad(401,'Izin Google berakhir. Masuk kembali.')}bad(e.status===403?403:409,e.message||'Google Sheets tidak dapat diakses.')}
 }
-export default {async fetch(req,env){
+async function manage(req,env){
+ const auth=await session(req,env);if(auth.user.role!=='admin')bad(403,'Hanya admin yang dapat mengelola pengguna.');
+ if(!auth.multi)bad(409,'Aktifkan multi-user terlebih dahulu.');
+ if(req.method==='GET')return json({users:await members(env)});
+ const d=await body(req),email=String(d?.email||'').trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||email===owner(env).email)bad(400,'Email anggota tidak valid.');
+ if(req.method==='POST'){
+  const name=String(d?.name||'').trim();if(!name||name.length>80||/[\u0000-\u001f\u007f]/.test(name)||['danny','tidak diketahui'].includes(name.toLowerCase()))bad(400,'Nama anggota tidak valid.');
+  try{await env.DB.prepare('INSERT INTO catkeu_members (email,name,active) VALUES (?,?,1)').bind(email,name).run()}catch{bad(409,'Email atau nama sudah terdaftar.')}
+ }else{
+  if(typeof d.active!=='boolean')bad(400,'Status tidak valid.');
+  await env.DB.prepare('UPDATE catkeu_members SET active=? WHERE email=?').bind(d.active?1:0,email).run();
+ }
+ return json({users:await members(env)});
+}
+async function migrate(req,env){
+ const auth=await session(req,env);if(auth.user.role!=='admin')bad(403,'Hanya admin yang dapat mengaktifkan multi-user.');
+ if(auth.multi)return json({ok:true});
+ if(!env.GOOGLE_SERVICE_ACCOUNT_JSON)bad(503,'Secret service account belum tersedia.');
+ let token;try{token=await serviceToken(env)}catch{bad(503,'Service account gagal terhubung. Periksa secret serta izin Google.');}
+ const sheets=new Sheets(env.SPREADSHEET_ID,token);
+ await env.DB.prepare('INSERT OR IGNORE INTO catkeu_multiuser (id) VALUES (2)').run();
+ try{await sheets.migrateCreators()}catch(e){bad(409,e.message||'Migrasi belum berhasil.');}
+ await env.DB.prepare('INSERT OR IGNORE INTO catkeu_multiuser (id) VALUES (1)').run();
+ return json({ok:true});
+}
+async function dispatch(req,env){
  const url=new URL(req.url),path=url.pathname;
  if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);
  try{
@@ -121,8 +169,20 @@ export default {async fetch(req,env){
   if(path==='/auth/login'&&req.method==='GET')return await login(req,env,origin);
   if(path==='/auth/callback'&&req.method==='GET')return await callback(req,env,origin,url);
   if(path==='/auth/logout'&&req.method==='POST')return await logout(req,env);
+  if(path==='/api/migrate'&&req.method==='POST')return await migrate(req,env);
+  if(path==='/api/users'&&['GET','POST','PATCH'].includes(req.method))return await manage(req,env);
   if(path==='/api/categories'&&['GET','POST','DELETE'].includes(req.method))return await categories(req,env);
   if(path==='/api/transactions'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await transactions(req,env);
   return json({error:'Rute tidak ditemukan.'},404);
  }catch(e){const status=e instanceof HttpError?e.status:503;return json({error:e instanceof HttpError?e.message:'Layanan sementara tidak tersedia.'},status,status===401?{'set-cookie':cookie(COOKIE,'',0)}:{})}
+ }
+export class SheetWriter {
+ constructor(state,env){this.env=env;this.tail=Promise.resolve();}
+ fetch(req){const result=this.tail.then(()=>dispatch(req,this.env));this.tail=result.catch(()=>{});return result;}
+}
+export default {fetch(req,env){
+ const path=new URL(req.url).pathname;
+ if(env.WRITER&&['/api/transactions','/api/migrate','/api/users','/api/categories'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
+ if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/transactions','/api/migrate','/api/users','/api/categories'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
+ return dispatch(req,env);
 }};
