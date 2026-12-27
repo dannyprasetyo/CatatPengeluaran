@@ -15,9 +15,15 @@ const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const digest=async s=>b64(await crypto.subtle.digest('SHA-256',enc.encode(s)));
 class HttpError extends Error {constructor(status,message){super(message);this.status=status}}
 const bad=(status,message)=>{throw new HttpError(status,message)};
-const configuration=env=>['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','OWNER_EMAIL','SPREADSHEET_ID','APP_ORIGIN','SESSION_ENCRYPTION_KEY'].every(k=>typeof env[k]==='string'&&env[k].trim())&&env.DB;
+const configuration=env=>['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','OWNER_EMAIL','SPREADSHEET_ID','APP_ORIGIN'].every(k=>typeof env[k]==='string'&&env[k].trim())&&env.DB;
 const oauthError=(origin,code)=>redirect(origin+'/?auth_error='+encodeURIComponent(code),[cookie(FLOW,'',0)]);
-async function key(env){const raw=unb64(env.SESSION_ENCRYPTION_KEY.trim());if(raw.length!==32)bad(503,'Konfigurasi kunci sesi belum valid.');return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt'])}
+async function key(env){
+ if(env.SESSION_ENCRYPTION_KEY){const raw=unb64(env.SESSION_ENCRYPTION_KEY.trim());if(raw.length!==32)bad(503,'Konfigurasi kunci sesi belum valid.');return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt'])}
+ // Optional dedicated key is preferred; otherwise derive a separate AES key from the server-only Google client secret.
+ if(env.GOOGLE_CLIENT_SECRET.length<20)bad(503,'Client Secret Google tidak valid.');
+ const material=await crypto.subtle.importKey('raw',enc.encode(env.GOOGLE_CLIENT_SECRET),'HKDF',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:enc.encode('Catat session encryption v1'),info:enc.encode(env.APP_ORIGIN)},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+}
 async function seal(env,token,sessionId){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(sessionId)},await key(env),enc.encode(token));return b64(iv)+'.'+b64(cipher)}
 async function unseal(env,value,sessionId){const [iv,cipher]=value.split('.');return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv),additionalData:enc.encode(sessionId)},await key(env),unb64(cipher)))}
 async function tokenRequest(params){let r;try{r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(params)})}catch{bad(502,'Google sedang tidak dapat dihubungi. Coba kembali.')}
