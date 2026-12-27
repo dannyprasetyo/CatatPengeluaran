@@ -14,14 +14,14 @@ const elements=new Map(),element=id=>{
  return elements.get(id);
 };
 const values=[serial('2026-12-27'),'Kantor','Mock transaction',12000,'','Desember 2026'];
-let calls=[],requests=[],remote=[],toasts=[];
+let calls=[],requests=[],remote=[],toasts=[],attachmentJobs=[],photoDraft=[];
 const deferred=(args)=>{
  let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});
  calls.push(args);requests.push({resolve,reject});return promise;
 };
 const api={staging:{active:true,pending:0},me:{name:'Danny'},meta:{title:'Fixture',tableName:'Pengeluaran'},
  add:(values,id)=>deferred({values,id}),edit:(target,values)=>deferred({target,values}),remove:target=>deferred({target})};
-const context={api,saveJob:null,working:false,needsSync:false,refreshGeneration:0,stageRefreshTimer:null,items:[],page:'dashboard',edit:null,draftId:null,
+const context={attachments:{capture:()=>photoDraft,enqueue(tx,files){attachmentJobs.push({tx,files})},pending:()=>false},api,saveJob:null,working:false,needsSync:false,refreshGeneration:0,stageRefreshTimer:null,items:[],page:'dashboard',edit:null,draftId:null,
  $:element,set:(id,v)=>element(id).textContent=v,clearTimeout(){},window:{addEventListener(){}},
  toast:(text,error=false,pending=false)=>toasts.push({text,error,pending}),
  busy:(value,label,overlay=true)=>{context.working=value;context.blockingOverlay=value&&overlay},
@@ -30,14 +30,14 @@ const context={api,saveJob:null,working:false,needsSync:false,refreshGeneration:
 vm.createContext(context);vm.runInContext(block,context);
 const flush=()=>new Promise(r=>setImmediate(r));
 const id=crypto.randomUUID(),change={id,seq:1,rev:1,state:'pending',data:[...values,'Danny']};
-element('editor').open=true;context.draftId=id;
+element('editor').open=true;context.draftId=id;photoDraft=[{id:'photo-fixture',file:'photo'}];
 context.sendBackgroundSave('add',null,values,id,'Transaksi tersimpan.');
 // Pending notice is synchronous, even though the mocked request has not resolved.
 assert.equal(element('editor').open,false);assert.equal(context.blockingOverlay,false);assert.equal(context.working,true);
-assert.equal(toasts.at(-1).pending,true);assert.match(toasts.at(-1).text,/Sedang menyimpan/);assert.equal(context.items.length,0);
+assert.equal(toasts.at(-1).pending,true);assert.match(toasts.at(-1).text,/Sedang menyimpan/);assert.equal(context.items.length,0);assert.equal(attachmentJobs.length,0);
 assert.equal(requests.length,1);assert.equal(element('saveNotice').hidden,false);
 requests[0].resolve({ok:true,change});await flush();
-assert.equal(context.working,false);assert.equal(context.saveJob,null);assert.equal(context.items.length,1);
+assert.equal(context.working,false);assert.equal(context.saveJob,null);assert.equal(context.items.length,1);assert.deepEqual(attachmentJobs,[{tx:id,files:photoDraft}]);photoDraft=[];
 assert.match(toasts.at(-1).text,/Transaksi tersimpan/);assert.equal(element('saveNotice').hidden,true);
 // Simulate a lost acknowledgement after the server accepted the transaction.
 const id2=crypto.randomUUID(),change2={...change,id:id2,seq:2};

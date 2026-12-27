@@ -1,3 +1,4 @@
+import {DRIVE_SCOPE,configured as driveConfigured,folderId,driveRecord,saveDriveAuth,confirmFolder,listAttachments,uploadAttachment,getAttachment,detachAttachment} from './attachments.mjs';
 import {stageMeta,readStage,stageWrite,activateStage,synchronizeStage,resolveStage} from './staging.mjs';
 import {isCategoryIcon} from '../category-icons.js';
 import {owner,enabled,initMembers,findMember,members,serviceToken} from './members.mjs';
@@ -218,6 +219,72 @@ async function migrate(req,env){
  await env.DB.prepare('INSERT OR IGNORE INTO catkeu_multiuser (id) VALUES (1)').run();
  return json({ok:true});
 }
+// Separate owner-only authorization. Never alter the existing Google Sheets login session.
+const DRIVE_FLOW='__Host-catkeu_drive_flow',DRIVE_AAD='catkeu-drive-owner-v1';
+async function driveOwner(req,env){const a=await session(req,env);if(a.user.role!=='admin')bad(403,'Hanya Danny dapat menghubungkan folder Drive.');return a}
+async function driveAccess(env,requireFolder=true){
+ if(!driveConfigured(env))bad(409,'Konfigurasi lampiran belum lengkap. Hubungi admin.');
+ const record=await driveRecord(env);
+ if(!record||requireFolder&&record.folder!==folderId(env))bad(409,'Folder Lampiran CatKeu belum dihubungkan.');
+ if(record.expires>Date.now()+60000)return unseal(env,record.access_token,DRIVE_AAD);
+ try{
+  const t=await tokenRequest({...credentials(env),refresh_token:await unseal(env,record.refresh_token,DRIVE_AAD),grant_type:'refresh_token'});
+  await env.DB.prepare('UPDATE catkeu_drive_auth SET refresh_token=?,access_token=?,expires=? WHERE id=1').bind(t.refresh_token?await seal(env,t.refresh_token,DRIVE_AAD):record.refresh_token,await seal(env,t.access_token,DRIVE_AAD),Date.now()+Number(t.expires_in)*1000).run();
+  return t.access_token;
+ }catch(e){bad(409,'Izin Drive perlu dihubungkan ulang oleh Danny. Transaksi tidak berubah.')}
+}
+async function driveLogin(req,env,origin){
+ const a=await driveOwner(req,env);
+ if(!driveConfigured(env))bad(409,'Folder ID dan Google Picker API key belum dikonfigurasi.');
+ const state=random(),verifier=random(),url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
+ url.search=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:origin+'/auth/drive/callback',response_type:'code',scope:'openid email '+DRIVE_SCOPE,access_type:'offline',include_granted_scopes:'false',prompt:'consent select_account',login_hint:a.user.email,state,code_challenge:await digest(verifier),code_challenge_method:'S256'});
+ return redirect(url.href,[cookie(DRIVE_FLOW,[state,verifier,a.id].join('.'),AUTH_TTL)])
+}
+async function driveCallback(req,env,origin,url){
+ const back=code=>redirect(origin+'/?drive_result='+code,[cookie(DRIVE_FLOW,'',0)]);
+ try{
+  const a=await driveOwner(req,env),[state,verifier,sid]=getCookie(req,DRIVE_FLOW).split('.');
+  if(!state||!verifier||sid!==a.id||state!==url.searchParams.get('state')||!url.searchParams.get('code')||url.searchParams.has('error'))return back('cancelled');
+  if(!driveConfigured(env))return back('unavailable');
+  const t=await tokenRequest({...credentials(env),code:url.searchParams.get('code'),code_verifier:verifier,redirect_uri:origin+'/auth/drive/callback',grant_type:'authorization_code'});
+  const who=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{authorization:'Bearer '+t.access_token}});
+  const user=await who.json();
+  if(!who.ok||user.email_verified!==true||String(user.email).toLowerCase()!==owner(env).email)return back('owner');
+  if(!t.refresh_token||!String(t.scope||'').split(' ').includes(DRIVE_SCOPE))return back('permission');
+  await saveDriveAuth(env,await seal(env,t.refresh_token,DRIVE_AAD),await seal(env,t.access_token,DRIVE_AAD),Date.now()+Number(t.expires_in)*1000);
+  return redirect(origin+'/auth/drive/picker',[cookie(DRIVE_FLOW,'',0)]);
+ }catch{return back('unavailable')}
+}
+async function pickerPage(req,env){
+ await driveOwner(req,env);
+ if(!driveConfigured(env)||!await driveRecord(env))bad(409,'Hubungkan Drive terlebih dahulu.');
+ // The picker runs on an isolated page, not within the financial dashboard. Only official Google scripts.
+ return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hubungkan folder CatKeu</title><link rel="stylesheet" href="/styles.css"><main><div class="panel"><h1>Pilih folder Lampiran CatKeu</h1><p>Pilih folder yang sudah kamu buat. CatKeu hanya akan memakai folder yang dikonfigurasi.</p><button class="primary" id="chooseFolder">Pilih folder di Google Drive</button><p id="pickerStatus" class="muted" role="status"></p><a href="/">Kembali ke CatKeu</a></div></main><script src="https://apis.google.com/js/api.js"></script><script src="/drive-picker.js" defer></script></html>',{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'strict-origin-when-cross-origin','x-content-type-options':'nosniff','content-security-policy':"default-src 'self'; script-src 'self' https://apis.google.com https://*.gstatic.com; frame-src https://docs.google.com https://drive.google.com https://*.google.com; connect-src 'self' https://*.googleapis.com https://*.google.com; img-src 'self' data: https://*.googleusercontent.com https://*.gstatic.com; style-src 'self' 'unsafe-inline' https://*.gstatic.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}});
+}
+async function attachmentsEndpoint(req,env,url){
+ const a=await session(req,env),path=url.pathname;
+ try{
+  if(path==='/api/attachments/status'&&req.method==='GET'){
+   const configured=driveConfigured(env),meta=a.multi?await stageMeta(env):null,record=configured?await driveRecord(env):null;
+   return json({configured,authorized:!!record,ready:!!meta&&!!record&&record.folder===folderId(env),staging:!!meta});
+  }
+  if(path==='/api/attachments/picker'&&req.method==='POST'){
+   if(a.user.role!=='admin')bad(403,'Hanya admin dapat memilih folder.');
+   return json({accessToken:await driveAccess(env,false),developerKey:env.GOOGLE_PICKER_API_KEY,appId:env.GOOGLE_PICKER_PROJECT_NUMBER||env.GOOGLE_CLIENT_ID.split('-')[0]});
+  }
+  if(path==='/api/attachments/folder'&&req.method==='POST'){
+   if(a.user.role!=='admin')bad(403,'Hanya admin dapat memilih folder.');
+   const d=await body(req);await confirmFolder(env,await driveAccess(env,false),d?.id);return json({ok:true})
+  }
+  if(!a.multi||!await stageMeta(env))bad(409,'Lampiran memerlukan penyimpanan cepat D1 aktif.');
+  const tx=url.searchParams.get('transaction'),id=url.searchParams.get('id');
+  if(path==='/api/attachments'&&req.method==='GET')return json({attachments:await listAttachments(env,a,tx)});
+  if(path==='/api/attachments'&&req.method==='DELETE'){await detachAttachment(env,a,tx,id);return json({ok:true})}
+  if(path==='/api/attachments'&&req.method==='POST')return json({attachment:await uploadAttachment(env,a,tx,id,req,await driveAccess(env))});
+  if(path==='/api/attachments/file'&&req.method==='GET')return await getAttachment(env,a,tx,id,await driveAccess(env));
+  bad(404,'Rute lampiran tidak ditemukan.');
+ }catch(e){if(e instanceof HttpError)throw e;bad([400,403,404,409,413,415,502].includes(e.status)?e.status:503,e.status?e.message:'Lampiran sementara tidak tersedia. Transaksi tetap aman.')}
+}
 async function dispatch(req,env){
  const url=new URL(req.url),path=url.pathname;
  if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);
@@ -225,6 +292,10 @@ async function dispatch(req,env){
   if(!configuration(env))bad(503,'Autentikasi server belum dikonfigurasi.');
   const origin=new URL(env.APP_ORIGIN).origin;if(url.origin!==origin||!origin.startsWith('https://'))bad(403,'Alamat aplikasi tidak valid.');
   if(!['GET','HEAD'].includes(req.method)&&req.headers.get('origin')!==origin)bad(403,'Permintaan lintas situs ditolak.');
+  if(path==='/auth/drive/login'&&req.method==='GET')return await driveLogin(req,env,origin);
+  if(path==='/auth/drive/callback'&&req.method==='GET')return await driveCallback(req,env,origin,url);
+  if(path==='/auth/drive/picker'&&req.method==='GET')return await pickerPage(req,env);
+  if(path==='/api/attachments'||path.startsWith('/api/attachments/'))return await attachmentsEndpoint(req,env,url);
   if(path==='/auth/login'&&req.method==='GET')return await login(req,env,origin);
   if(path==='/auth/callback'&&req.method==='GET')return await callback(req,env,origin,url);
   if(path==='/auth/logout'&&req.method==='POST')return await logout(req,env);
