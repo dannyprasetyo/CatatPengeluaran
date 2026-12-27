@@ -4,19 +4,6 @@ const $=s=>document.getElementById(s);
 const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
 const set=(id,v)=>$(id).textContent=v;
 const colors=Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')');
-const THEME_KEY='catat.theme';
-let currentTheme='light';
-try{if(localStorage.getItem(THEME_KEY)==='dark')currentTheme='dark'}catch{}
-function applyTheme(theme,persist=false){
- currentTheme=theme==='dark'?'dark':'light';
- document.documentElement.dataset.theme=currentTheme;
- document.querySelector('meta[name="theme-color"]').content=currentTheme==='dark'?'#0b191b':'#f2f8f7';
- $('darkMode')?.setAttribute('aria-checked',String(currentTheme==='dark'));
- if(persist){try{localStorage.setItem(THEME_KEY,currentTheme)}catch{}}
-}
-applyTheme(currentTheme);
-if($('darkMode'))$('darkMode').onclick=()=>applyTheme(currentTheme==='dark'?'light':'dark',true);
-window.addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(e.newValue)});
 
 let api=null, authPending=false, historyMonthKey='', historySelection='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false, needsSync=false;
 let referenceCats=[];
@@ -233,6 +220,7 @@ function checkCurrentSession(){if(api&&historyMonthKey!==today().slice(0,7))rend
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkCurrentSession()});window.addEventListener('pageshow',checkCurrentSession);setInterval(()=>{if(!document.hidden)checkCurrentSession()},60000);
 const authError=new URL(location.href).searchParams.get('auth_error');
 if(authError){const messages={cancelled:'Login Google dibatalkan atau telah kedaluwarsa.',identity:'Identitas Google belum dapat diperiksa.',owner:'Hanya akun Google pemilik yang diizinkan.',permission:'Izin Google Sheets belum lengkap.',unavailable:'Login belum dapat diselesaikan. Periksa konfigurasi server.'};history.replaceState(null,'',location.pathname);toast(messages[authError]||'Login belum berhasil.',true)}
-restoreSession();
+$('busy').classList.add('launching');
+restoreSession().finally(()=>$('busy').classList.remove('launching'));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 

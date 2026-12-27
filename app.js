@@ -5,19 +5,6 @@ const $=s=>document.getElementById(s);
 const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
 const set=(id,v)=>$(id).textContent=v;
 const colors=Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')');
-const THEME_KEY='catat.theme';
-let currentTheme='light';
-try{if(localStorage.getItem(THEME_KEY)==='dark')currentTheme='dark'}catch{}
-function applyTheme(theme,persist=false){
- currentTheme=theme==='dark'?'dark':'light';
- document.documentElement.dataset.theme=currentTheme;
- document.querySelector('meta[name="theme-color"]').content=currentTheme==='dark'?'#0b191b':'#f2f8f7';
- $('darkMode')?.setAttribute('aria-checked',String(currentTheme==='dark'));
- if(persist){try{localStorage.setItem(THEME_KEY,currentTheme)}catch{}}
-}
-applyTheme(currentTheme);
-if($('darkMode'))$('darkMode').onclick=()=>applyTheme(currentTheme==='dark'?'light':'dark',true);
-window.addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(e.newValue)});
 
 let settings={};try{settings=JSON.parse(localStorage.getItem('catat.settings')||'{}')}catch{}
 let api=null, token='', tokenExpires=0, authPending=false, historyMonthKey='', historySelection='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false, needsSync=false;
@@ -154,5 +141,6 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installProm
 window.addEventListener('offline',()=>{if(api){set('status','Offline');$('status').classList.add('warn')}toast('Tidak ada internet. Penyimpanan membutuhkan koneksi.',true)});window.addEventListener('online',()=>{if(api){set('status',hasActiveToken()?'Perlu sinkronisasi':'Sesi berakhir');$('status').classList.add('warn')}});
 function checkCurrentSession(){if(api&&!hasActiveToken())expireToken();if(api&&historyMonthKey!==today().slice(0,7))renderHistory()}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkCurrentSession()});window.addEventListener('pageshow',checkCurrentSession);setInterval(()=>{if(!document.hidden)checkCurrentSession()},60000);
-restoreSession();
+$('busy').classList.add('launching');
+restoreSession().finally(()=>$('busy').classList.remove('launching'));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
