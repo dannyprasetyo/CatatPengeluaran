@@ -1,4 +1,4 @@
-// Native values remain the single source of truth; the sheet is only a presentation layer.
+// Native values remain the single source of truth; the anchored popover is presentation only.
 const TITLES={period:'Periode',monthChoice:'Bulan',historyMonthChoice:'Bulan',historyYearChoice:'Tahun',dashUser:'Data pengguna',historyUser:'Data pengguna',insightUser:'Data pengguna',historyCat:'Kategori',category:'Kategori'};
 const GRID=new Set(['monthChoice','historyMonthChoice','historyYearChoice']);
 const SEARCH=new Set(['category','historyCat','account','dashUser','historyUser','insightUser']);
@@ -6,6 +6,25 @@ const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.classNa
 const normalized=s=>String(s).toLocaleLowerCase('id').trim();
 export function visibleOptions(options,query=''){
  const q=normalized(query);return options.filter(o=>!o.disabled&&(!q||normalized(o.label+' '+o.value).includes(q)));
+}
+// Position against the visible viewport, including when the mobile keyboard changes its height.
+export function dropdownGeometry(anchor,viewport,desiredHeight,minWidth=260,minHeight=126){
+ const margin=8,gap=6,edgeL=viewport.left+margin,edgeT=viewport.top+margin;
+ const edgeR=viewport.left+viewport.width-margin,edgeB=viewport.top+viewport.height-margin;
+ const maxWidth=Math.max(1,edgeR-edgeL),maxHeight=Math.max(1,Math.min(430,edgeB-edgeT));
+ const width=Math.min(maxWidth,Math.max(minWidth,Math.min(440,anchor.width)));
+ const left=Math.max(edgeL,Math.min(anchor.left,edgeR-width));
+ const below=Math.max(0,edgeB-Math.max(edgeT,anchor.bottom+gap));
+ const above=Math.max(0,Math.min(edgeB,anchor.top-gap)-edgeT);
+ const wanted=Math.min(maxHeight,Math.max(1,desiredHeight));
+ const side=below>=wanted?'below':above>=wanted?'above':below>=above?'below':'above';
+ const room=side==='below'?below:above;
+ // Extremely tight space (e.g. the keyboard covers the field): keep the menu usable within the viewport.
+ const floating=room<Math.min(minHeight,wanted,maxHeight);
+ const height=Math.min(wanted,floating?maxHeight:room);
+ const preferredTop=side==='below'?anchor.bottom+gap:anchor.top-gap-height;
+ const top=Math.max(edgeT,Math.min(preferredTop,edgeB-height));
+ return {left,top,width,maxHeight:Math.max(1,height),side};
 }
 export function createDropdowns(){
  const entries=new Map();
@@ -18,7 +37,18 @@ export function createDropdowns(){
  const search=node('input','choice-search');search.type='search';search.placeholder='Cari pilihan…';search.setAttribute('aria-label','Cari pilihan');search.autocomplete='off';
  const list=node('div','choice-list');list.setAttribute('role','group');list.setAttribute('aria-labelledby',title.id);
  dialog.append(handle,header,search,list);document.body.append(dialog);
- let active=null,lastSignature='';
+ let active=null,lastSignature='',positionFrame=0;
+ const viewport=()=>{const v=window.visualViewport;return {left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||window.innerWidth,height:v?.height||window.innerHeight}};
+ function position(provisional=false){
+  if(!active||(!dialog.open&&!provisional))return;
+  const anchor=(active.account?active.trigger.parentElement:active.trigger).getBoundingClientRect(),v=viewport();
+  const minWidth=GRID.has(active.source.id)?300:260,minHeight=search.hidden?126:180;
+  const probe=dropdownGeometry(anchor,v,430,minWidth,minHeight);
+  dialog.style.width=probe.width+'px';dialog.style.maxHeight=Math.min(430,Math.max(1,v.height-16))+'px';
+  const fit=provisional?probe:dropdownGeometry(anchor,v,dialog.offsetHeight,minWidth,minHeight);
+  dialog.style.left=fit.left+'px';dialog.style.top=fit.top+'px';dialog.style.maxHeight=fit.maxHeight+'px';dialog.dataset.side=fit.side;
+ }
+ function schedulePosition(){if(active&&!positionFrame)positionFrame=requestAnimationFrame(()=>{positionFrame=0;position()})}
  function optionData(e){
   if(e.account)return Array.from(e.options.options,o=>({value:o.value,label:o.label||o.value,disabled:o.disabled})).filter(o=>o.value);
   return Array.from(e.source.options,o=>({value:o.value,label:o.text,disabled:o.disabled||!!o.closest('optgroup[disabled]')}));
@@ -37,6 +67,7 @@ export function createDropdowns(){
  function usable(e){return e.trigger.isConnected&&!e.trigger.disabled&&!e.trigger.closest('[hidden],dialog:not([open])')}
  function close(restore=true){
   const e=active;active=null;lastSignature='';
+  if(positionFrame){cancelAnimationFrame(positionFrame);positionFrame=0}
   if(e)e.trigger.setAttribute('aria-expanded','false');
   if(dialog.open)dialog.close();
   if(restore&&e&&usable(e))e.trigger.focus({preventScroll:true});
@@ -64,6 +95,7 @@ export function createDropdowns(){
    b.onclick=()=>selectOption(e,o);return b;
   }));
   if(!shown.length)list.append(node('p','choice-empty',search.value?'Tidak ada pilihan yang cocok.':'Belum ada pilihan tersedia.'));
+  position();
  }
  function open(e){
   update(e);if(!usable(e))return;
@@ -71,7 +103,7 @@ export function createDropdowns(){
   active=e;e.trigger.setAttribute('aria-expanded','true');title.textContent='Pilih '+e.title.toLowerCase();
   search.hidden=!(SEARCH.has(e.source.id)||!GRID.has(e.source.id)&&optionData(e).length>=9);search.value='';
   render();
-  try{dialog.showModal()}catch{close();return}
+  try{position(true);dialog.showModal();position()}catch{close();return}
   // Focus the selected option instead of activating the mobile keyboard.
   const first=list.querySelector('[aria-pressed="true"]')||list.querySelector('button');
   (first||closeBtn).focus({preventScroll:true});first?.scrollIntoView({block:'nearest'});
@@ -81,6 +113,7 @@ export function createDropdowns(){
   if(active){
    if(!usable(active))close(false);
    else if(signature(active)!==lastSignature)render();
+   else schedulePosition();
   }
  }
  function triggerFor(e){
@@ -108,6 +141,10 @@ export function createDropdowns(){
   account.addEventListener('input',sync);
  }
  closeBtn.onclick=()=>close();
+ window.addEventListener('resize',schedulePosition);
+ window.addEventListener('scroll',event=>{if(active&&(!event.target?.nodeType||!dialog.contains(event.target)))schedulePosition()},true);
+ window.visualViewport?.addEventListener('resize',schedulePosition);
+ window.visualViewport?.addEventListener('scroll',schedulePosition);
  search.addEventListener('input',render);
  dialog.addEventListener('cancel',event=>{event.preventDefault();close()});
  dialog.addEventListener('click',event=>{

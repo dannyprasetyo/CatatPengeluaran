@@ -1,12 +1,12 @@
 // Exercise the real picker controller against minimal DOM doubles; no live data.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createDropdowns,visibleOptions} from './dropdowns.js';
+import {createDropdowns,visibleOptions,dropdownGeometry} from './dropdowns.js';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const selectIds=[...html.matchAll(/<select id="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(selectIds.length,9);
 class Element {
- constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.attrs={};this.dataset={};this.handlers={};this.value='';this.disabled=false;this.hidden=false;this.open=false;this.isConnected=true;this.textContent='';this.className='';this.classList={toggle:(name,yes)=>{const s=new Set(this.className.split(' ').filter(Boolean));yes?s.add(name):s.delete(name);this.className=[...s].join(' ')}}}
+ constructor(tag,id=''){this.tag=tag;this.id=id;this.style={};this.offsetHeight=280;this.children=[];this.attrs={};this.dataset={};this.handlers={};this.value='';this.disabled=false;this.hidden=false;this.open=false;this.isConnected=true;this.textContent='';this.className='';this.classList={toggle:(name,yes)=>{const s=new Set(this.className.split(' ').filter(Boolean));yes?s.add(name):s.delete(name);this.className=[...s].join(' ')}}}
  append(...els){for(const e of els){if(e.parent)e.parent.children=e.parent.children.filter(n=>n!==e);e.parent=this;this.children.push(e)}}
  replaceChildren(...els){this.children=[];this.append(...els)}
  after(e){e.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this)+1,0,e)}
@@ -20,7 +20,8 @@ class Element {
  get selected(){return this.parent?.value===this.value}
  closest(selector){if(selector==='optgroup[disabled]')return null;return this.hidden||this.tag==='dialog'&&!this.open?this:this.parent?.closest(selector)||null}
  querySelector(selector){const all=flatten(this);if(selector==='button')return all.find(n=>n.tag==='button');if(selector==='[aria-pressed="true"]')return all.find(n=>n.attrs['aria-pressed']==='true');return null}
- getBoundingClientRect(){return {left:0,right:500,top:300,bottom:800}}
+ get parentElement(){return this.parent}
+ getBoundingClientRect(){return {left:22,right:170,top:180,bottom:228,width:148,height:48}}
 }
 class Dialog extends Element{showModal(){this.open=true}close(){this.open=false}}
 let focused=null;
@@ -41,6 +42,7 @@ for(const id of selectIds){
 }
 const account=new Element('input','account'),accountOptions=new Element('datalist','accountOptions');
 account.attrs.list='accountOptions';accountOptions.append(option(['BCA','BCA']),option(['Tunai','Tunai']));editor.append(account,accountOptions);
+globalThis.window={innerWidth:393,innerHeight:852,addEventListener(){}};globalThis.requestAnimationFrame=fn=>setImmediate(fn);globalThis.cancelAnimationFrame=id=>clearImmediate(id);
 globalThis.HTMLDialogElement=Dialog;globalThis.MutationObserver=class{observe(){}};
 globalThis.document={body,createElement:t=>t==='dialog'?new Dialog(t):new Element(t),querySelectorAll:q=>q==='select'?flatten(body).filter(e=>e.tag==='select'):[],getElementById:id=>flatten(body).find(e=>e.id===id)};
 const byId=id=>document.getElementById(id);
@@ -48,7 +50,7 @@ const dropdowns=createDropdowns(),sheet=byId('choiceSheet'),search=sheet.childre
 for(const id of selectIds){assert.equal(byId(id).hidden,true);assert.ok(byId(id+'ChoiceTrigger'));assert.equal(byId(id).labels[0].htmlFor,id+'ChoiceTrigger')}
 const choose=id=>byId(id+'ChoiceTrigger').onclick();
 const pick=value=>list.children.find(x=>x.dataset.value===value).onclick();
-choose('historyMonthChoice');assert.equal(sheet.open,true);assert.equal(search.hidden,true);assert.equal(list.className.includes('choice-grid'),true);
+choose('historyMonthChoice');assert.equal(sheet.open,true);assert.equal(sheet.dataset.side,'below');assert.equal(sheet.style.top,'234px');assert.equal(sheet.style.left,'22px');assert.equal(sheet.style.width,'300px');assert.equal(search.hidden,true);assert.equal(list.className.includes('choice-grid'),true);
 pick('05');assert.equal(byId('historyMonthChoice').value,'05');assert.equal(calls,1);assert.equal(sheet.open,false);assert.equal(byId('historyMonthChoiceChoiceTrigger').children[0].textContent,'Mei');
 byId('historyMonthChoice').value='01';dropdowns.sync();assert.equal(byId('historyMonthChoiceChoiceTrigger').children[0].textContent,'Januari');
 choose('historyYearChoice');pick('2025');assert.equal(byId('historyYearChoice').value,'2025');
@@ -67,3 +69,19 @@ accountOptions.replaceChildren();dropdowns.sync();assert.equal(byId('accountChoi
 assert.equal(visibleOptions([{value:'a',label:'A',disabled:true},{value:'b',label:'B',disabled:false}],'b').length,1);
 assert.equal(focused,byId('accountChoiceTrigger'));
 console.log('PASS: all 9 native selects enhanced, initial/changed selection and change events, calendar grid, search, reference-only categories, legacy edit, validation, disable, cancellation, nested editor, optional manual account.');
+
+// Geometry stays anchored when possible, chooses the other side or scrolls if space is limited.
+const vp={left:0,top:0,width:393,height:852};
+const rect=(left,top,width=155,height=48)=>({left,top,width,height,right:left+width,bottom:top+height});
+assert.deepEqual(dropdownGeometry(rect(22,100),vp,260,300),{left:22,top:154,width:300,maxHeight:260,side:'below'});
+assert.equal(dropdownGeometry(rect(22,750),vp,300,300).side,'above');
+assert.equal(dropdownGeometry(rect(250,750),vp,300,300).left,85);
+const compact=dropdownGeometry(rect(22,310),{left:0,top:0,width:320,height:600},430,300);
+assert.equal(compact.side,'above');assert.ok(compact.maxHeight<=296);assert.ok(compact.top>=8);
+const wide=dropdownGeometry(rect(100,120,560),{left:0,top:0,width:1024,height:768},300);
+assert.equal(wide.width,440);assert.equal(wide.left,100);
+const keyboard=dropdownGeometry(rect(250,710),{left:0,top:200,width:360,height:320},420,300,180);
+assert.ok(keyboard.top>=208&&keyboard.top+keyboard.maxHeight<=512&&keyboard.left+keyboard.width<=352);
+const tiny=dropdownGeometry(rect(130,90),{left:0,top:0,width:200,height:180},400,300,180);
+assert.ok(tiny.top>=8&&tiny.top+tiny.maxHeight<=172&&tiny.left+tiny.width<=192);
+console.log('PASS: field-anchored floating position, above/below flip, viewport edge clamp, short/keyboard viewport and desktop.');
