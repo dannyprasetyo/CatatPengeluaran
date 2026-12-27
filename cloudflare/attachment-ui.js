@@ -70,10 +70,11 @@ export async function compressPhoto(file){
  }finally{img.close?.()}
 }
 export function createAttachmentUI(getApi,toast,canEdit){
- let ready=false,selected=[],queue=[],running=false,failed=false,discarding=false,generation=0,detailTx=null,detailVersion=0,editorVersion=0,existing=0;
+ let ready=false,selected=[],queue=[],running=false,failed=false,discarding=false,generation=0,detailTx=null,detailVersion=0,editorVersion=0,existing=0,editorTx=null,editorKnown=true,editorListVersion=0,viewerVersion=0,viewerItem=null,zoom=1;
+ const photoCache=new Map();
  const pending=()=>queue.length>0||running;
  function clearSelected(){selected=[];$('draftPhotos').replaceChildren();}
- function reset(){generation++;detailVersion++;editorVersion++;ready=false;clearSelected();queue=[];failed=false;detailTx=null;renderNotice();$('editorAttachments').hidden=true;$('detailAttachments').hidden=true}
+ function reset(){generation++;detailVersion++;editorVersion++;ready=false;clearSelected();queue=[];failed=false;detailTx=null;editorTx=null;editorListVersion++;photoCache.clear();closeViewer();$('editorAttachmentList').replaceChildren();$('detailAttachmentList').replaceChildren();$('editorSavedPhotos').hidden=true;renderNotice();$('editorAttachments').hidden=true;$('detailAttachments').hidden=true}
  function renderNotice(){
   $('attachmentNotice').hidden=!queue.length&&!running;
   $('attachmentRetryActions').hidden=!failed;
@@ -95,25 +96,26 @@ export function createAttachmentUI(getApi,toast,canEdit){
  function renderDraft(){
   $('draftPhotos').replaceChildren(...selected.map(f=>{
    const box=node('div','draft-photo');
-   if(f.preview){const img=node('img');img.src=f.preview;img.alt='Pratinjau foto';box.append(img)}
+   if(f.preview){const button=node('button','draft-photo-open'),img=node('img');button.type='button';button.setAttribute('aria-label','Perbesar pratinjau foto');img.src=f.preview;img.alt='Pratinjau foto';button.append(img);button.onclick=e=>void openViewer({preview:f.preview,label:'Pratinjau foto',scope:'editor'},e);box.append(button)}
    else{const status=node('span','draft-photo-state',f.error?'Foto gagal dibuka':'Menyiapkan foto…');status.title=f.error||'';box.append(status)}
    const remove=node('button','draft-photo-remove','×');remove.type='button';remove.setAttribute('aria-label','Hapus foto pilihan');remove.onclick=()=>{selected=selected.filter(x=>x!==f);renderDraft()};box.append(remove);return box
   }));
   const problem=selected.find(f=>f.error),loading=selected.some(f=>!f.blob&&!f.error);
   $('editorPhotoStatus').textContent=problem?problem.error+' Pilih ulang untuk mengganti foto yang gagal.':loading?'Menyiapkan pratinjau foto…':(existing?existing+' foto sudah tersimpan. ':'')+(selected.length?selected.length+' foto siap diunggah. ':'')+'Maksimal 3 foto. Foto diunggah setelah transaksi tersimpan.';
   $('editorPhotoStatus').classList.toggle('photo-error',!!problem);
-  const blocked=loading||selected.filter(f=>!f.error).length+existing>=3;
+  const blocked=!ready||!editorKnown||loading||selected.filter(f=>!f.error).length+existing>=3;
   $('takePhoto').disabled=$('choosePhoto').disabled=$('chooseLocalPhoto').disabled=blocked;
  }
  function prepareEditor(t){
-  clearSelected();existing=0;const version=++editorVersion;
-  $('editorAttachments').hidden=!ready||!getApi()?.staging?.active;
+  clearSelected();existing=0;editorTx=t||null;editorKnown=!t?.id;const version=++editorVersion;
+  $('editorAttachments').hidden=!getApi()?.staging?.active||(!ready&&!t?.id);
+  $('editorSavedPhotos').hidden=true;$('editorAttachmentList').replaceChildren();
   if($('editorAttachments').hidden)return;
   renderDraft();
-  if(t?.id)jsonRequest(endpoint(t.id)).then(d=>{if(version!==editorVersion)return;existing=d.attachments.length;renderDraft()}).catch(()=>{})
+  if(t?.id)void showEditorPhotos(t,version)
  }
  async function chooseFiles(files){
-  if(!ready||!files.length)return;
+  if(!ready||!editorKnown||!files.length)return;
   // A new selection replaces failed draft placeholders, never successful photos.
   selected=selected.filter(f=>!f.error);
   const version=editorVersion,jobs=[];
@@ -151,16 +153,17 @@ export function createAttachmentUI(getApi,toast,canEdit){
  function canSubmit(){
   if(selected.some(f=>f.error)){toast('Ada foto yang gagal dibuka. Hapus foto tersebut atau pilih ulang.',true);return false}
   if(selected.some(f=>!f.blob)){toast('Tunggu sebentar sampai pratinjau foto muncul.',true);return false}
+  if(selected.length&&!editorKnown){toast('Jumlah foto belum terkonfirmasi. Muat ulang lampiran terlebih dahulu.',true);return false}
   if(selected.length&&!ready){toast('Koneksi lampiran belum siap. Periksa Pengaturan.',true);return false}
   if(selected.length+existing>3){toast('Maksimal 3 foto per transaksi. Kurangi foto pilihan.',true);return false}
   return true
  }
  $('connectDrive').onclick=()=>location.assign('/auth/drive/login');$('chooseDriveFolder').onclick=()=>location.assign('/auth/drive/picker');
- const capture=()=>ready?selected.filter(f=>f.blob).map(({id,blob})=>({id,blob})):[];
+ const capture=()=>ready?selected.filter(f=>f.blob).map(({id,blob,preview})=>({id,blob,preview})):[];
  function enqueue(tx,files,api){
   if(!files?.length)return;
   clearSelected();
-  queue.push(...files.map(f=>({...f,tx,api})));renderNotice();void run()
+  queue.push(...files.map(f=>({...f,tx,api})));refreshAttachmentViews(tx);renderNotice();void run()
  }
  async function run(){
   if(running||failed||!queue.length)return;
@@ -173,7 +176,8 @@ export function createAttachmentUI(getApi,toast,canEdit){
      if(generation!==version||getApi()!==item.api)return;
      await jsonRequest(endpoint(item.tx,item.id),{method:'POST',headers:{'content-type':'image/jpeg'},body:item.blob});
      if(generation!==version)return;
-     queue.shift();if(detailTx?.id===item.tx)showDetail(detailTx);renderNotice();
+     if(item.preview)rememberPhoto(photoKey(item.tx,item.id),Promise.resolve(item.preview));
+     queue.shift();refreshAttachmentViews(item.tx);renderNotice();
     }catch(e){if(generation!==version)return;item.error=e.message||'Upload foto gagal.';failed=true;break}
    }
   }finally{running=false;renderNotice();if(generation===version&&!queue.length)toast('Lampiran foto tersimpan.');else if(generation!==version&&queue.length&&!failed)void run()}
@@ -182,25 +186,126 @@ export function createAttachmentUI(getApi,toast,canEdit){
  $('discardAttachment').onclick=async()=>{
   const item=queue[0];if(discarding||!failed||!item||!confirm('Batalkan lampiran yang gagal? Transaksi tetap tersimpan.'))return;
   discarding=true;$('retryAttachments').disabled=$('discardAttachment').disabled=true;
-  try{try{await jsonRequest(endpoint(item.tx,item.id),{method:'DELETE'})}catch(e){if(e.status!==404)throw e}if(queue[0]!==item)return;queue.shift();failed=false;renderNotice();void run()}
+  try{try{await jsonRequest(endpoint(item.tx,item.id),{method:'DELETE'})}catch(e){if(e.status!==404)throw e}if(queue[0]!==item)return;queue.shift();failed=false;photoCache.delete(photoKey(item.tx,item.id));refreshAttachmentViews(item.tx);renderNotice();void run()}
   catch(e){toast(e.message,true)}finally{discarding=false;$('retryAttachments').disabled=$('discardAttachment').disabled=false}
  };
+ // Store only bounded, session-local thumbnails/full JPEGs. The API still
+ // authenticates every metadata list and every server image fetch; no public URLs.
+ const photoKey=(tx,id)=>tx+':'+id;
+ function rememberPhoto(key,promise){
+  photoCache.delete(key);photoCache.set(key,promise);
+  while(photoCache.size>8)photoCache.delete(photoCache.keys().next().value);
+  return promise
+ }
+ function getPhoto(tx,id){
+  const local=queue.find(q=>q.tx===tx&&q.id===id&&q.api===getApi());
+  if(local?.preview)return Promise.resolve(local.preview);
+  const key=photoKey(tx,id),cached=photoCache.get(key);if(cached)return cached;
+  const session=getApi(),version=generation;
+  const promise=(async()=>{
+   const r=await fetch(endpoint(tx,id,true),{cache:'no-store',credentials:'same-origin'});
+   if(!r.ok){const data=await r.json().catch(()=>({}));throw new Error(data.error||'Foto belum dapat dimuat. Coba lagi.')}
+   const blob=await r.blob();
+   if(blob.type!=='image/jpeg'||!blob.size||blob.size>MAX_OUTPUT)throw new Error('Data foto tidak valid.');
+   const preview=await readFile(blob,'readAsDataURL');await loadImage(preview);
+   if(session!==getApi()||version!==generation)throw new Error('Sesi telah berubah.');
+   return preview
+  })();
+  rememberPhoto(key,promise);promise.catch(()=>{if(photoCache.get(key)===promise)photoCache.delete(key)});return promise
+ }
+ function setZoom(value){
+  zoom=Math.max(1,Math.min(4,value));const stage=$('photoViewerStage'),view=$('photoViewerViewport');
+  stage.style.width=zoom*100+'%';stage.style.height=zoom*100+'%';
+  $('photoZoomFit').textContent=Math.round(zoom*100)+'%';
+  $('photoZoomOut').disabled=zoom<=1;$('photoZoomIn').disabled=zoom>=4;
+  if(zoom===1){view.scrollLeft=0;view.scrollTop=0}
+  else{view.scrollLeft=Math.max(0,(view.scrollWidth-view.clientWidth)/2);view.scrollTop=Math.max(0,(view.scrollHeight-view.clientHeight)/2)}
+ }
+ function closeViewer(){
+  viewerVersion++;viewerItem=null;
+  if($('photoViewer').open)$('photoViewer').close();
+  $('photoViewerImage').removeAttribute('src');$('photoViewerImage').hidden=true;
+  setZoom(1)
+ }
+ async function openViewer(item,event){
+  event?.preventDefault();event?.stopPropagation();
+  const version=++viewerVersion;viewerItem=item;
+  const dialog=$('photoViewer'),image=$('photoViewerImage'),status=$('photoViewerStatus');
+  image.hidden=true;image.removeAttribute('src');status.hidden=false;status.textContent='Memuat foto…';
+  $('retryPhotoViewer').hidden=true;$('photoViewerTitle').textContent=item.label;setZoom(1);
+  $('photoZoomIn').disabled=true;$('photoZoomFit').disabled=true;
+  if(!dialog.open)dialog.showModal();
+  try{
+   const src=item.preview||await getPhoto(item.tx,item.id);
+   if(version!==viewerVersion||!dialog.open)return;
+   image.src=src;image.hidden=false;status.hidden=true;$('photoZoomIn').disabled=false;$('photoZoomFit').disabled=false;
+  }catch(e){if(version===viewerVersion&&dialog.open){status.textContent=e.message||'Foto belum dapat dimuat.';$('retryPhotoViewer').hidden=false}}
+ }
+ $('closePhotoViewer').onclick=e=>{e?.preventDefault();e?.stopPropagation();closeViewer()};
+ $('photoViewer').addEventListener('close',()=>{if(!$('photoViewer').open){viewerVersion++;viewerItem=null;$('photoViewerImage').removeAttribute('src');$('photoViewerImage').hidden=true}});
+ $('retryPhotoViewer').onclick=e=>{if(viewerItem)void openViewer(viewerItem,e)};
+ $('photoZoomOut').onclick=()=>setZoom(zoom-.5);$('photoZoomIn').onclick=()=>setZoom(zoom+.5);$('photoZoomFit').onclick=()=>setZoom(1);
+ function localRows(tx){return queue.filter(q=>q.tx===tx&&q.api===getApi()).map(q=>({id:q.id,state:'pending',preview:q.preview,local:true}))}
+ function mergedRows(tx,remote){
+  const rows=new Map(remote.map(a=>[a.id,a]));
+  for(const a of localRows(tx)){const r=rows.get(a.id);rows.set(a.id,{...a,...r,preview:a.preview})}
+  return [...rows.values()]
+ }
+ function renderedPhoto(t,a,i,scope){
+  const row=node('div','attached-photo'),label='Foto '+(i+1);
+  const button=node('button','attached-photo-link'),thumb=node('div','attached-photo-thumb'),caption=node('span','',label);button.type='button';button.setAttribute('aria-label','Perbesar '+label);
+  const info=node('span','photo-row-info');info.append(caption);
+  const sub=node('small','micro',a.state==='pending'?'Sedang diunggah…':'Ketuk untuk memperbesar');info.append(sub);
+  const image=node('img');image.alt=label;image.hidden=true;const placeholder=node('span','micro','Memuat…');thumb.append(image,placeholder);button.append(thumb,info);row.append(button);
+  button.onclick=e=>void openViewer({tx:t.id,id:a.id,label,preview:a.preview,scope},e);
+  if(a.preview||a.state==='ready'){
+   Promise.resolve(a.preview||getPhoto(t.id,a.id)).then(src=>{image.src=src;image.hidden=false;placeholder.hidden=true}).catch(()=>{placeholder.textContent='Gagal';sub.textContent='Ketuk untuk memuat ulang'})
+  }else{
+   button.disabled=true;placeholder.textContent='Menunggu';sub.textContent='Upload belum selesai';
+  }
+  if(scope==='detail'&&canEdit(t)&&!a.local){
+   const remove=node('button','text-btn','Lepas');remove.type='button';
+   remove.onclick=async e=>{
+    e?.stopPropagation();
+    if(!confirm('Lepas foto dari transaksi? File tetap tersimpan di Drive.'))return;
+    try{await jsonRequest(endpoint(t.id,a.id),{method:'DELETE'});photoCache.delete(photoKey(t.id,a.id));refreshAttachmentViews(t.id)}catch(err){toast(err.message,true)}
+   };row.append(remove)
+  }
+  return row
+ }
+ function renderRows(container,t,rows,scope){
+  container.replaceChildren(...(rows.length?rows.map((a,i)=>renderedPhoto(t,a,i,scope)):[node('p','micro','Belum ada lampiran foto.')]))
+ }
+ function loadError(container,error,retry){
+  const button=node('button','text-btn','Coba lagi');button.type='button';button.onclick=retry;
+  container.replaceChildren(node('p','micro',error.message||'Lampiran belum dapat dimuat.'),button)
+ }
+ async function showEditorPhotos(t,version=editorVersion){
+  const revision=++editorListVersion,container=$('editorAttachmentList'),local=localRows(t.id);
+  $('editorSavedPhotos').hidden=false;
+  if(local.length)renderRows(container,t,local,'editor');else container.replaceChildren(node('p','micro','Memuat foto tersimpan…'));
+  try{
+   const data=await jsonRequest(endpoint(t.id));if(version!==editorVersion||revision!==editorListVersion)return;
+   const rows=mergedRows(t.id,data.attachments);existing=rows.length;editorKnown=true;
+   $('editorSavedPhotos').hidden=!rows.length;renderRows(container,t,rows,'editor');renderDraft()
+  }catch(e){if(version===editorVersion&&revision===editorListVersion){editorKnown=false;loadError(container,e,()=>void showEditorPhotos(t,version));renderDraft()}}
+ }
  async function showDetail(t){
   detailTx=t;const version=++detailVersion,container=$('detailAttachmentList');
   $('detailAttachments').hidden=!t?.id||!getApi()?.staging?.active;
   if($('detailAttachments').hidden)return;
-  container.replaceChildren(node('p','micro','Memuat lampiran…'));
+  const local=localRows(t.id);
+  if(local.length)renderRows(container,t,local,'detail');else container.replaceChildren(node('p','micro','Memuat lampiran…'));
   try{
    const d=await jsonRequest(endpoint(t.id));if(version!==detailVersion)return;
-   if(!d.attachments.length){container.replaceChildren(node('p','micro','Belum ada lampiran foto.'));return}
-   container.replaceChildren(...d.attachments.map((a,i)=>{
-    const row=node('div','attached-photo');
-    if(a.state==='pending')row.append(node('p','micro','Foto '+(i+1)+' belum selesai diunggah.'));
-    else{const link=node('a','attached-photo-link'),img=node('img');link.href=endpoint(t.id,a.id,true);link.target='_blank';link.rel='noopener';img.src=link.href;img.alt='Lampiran '+(i+1);img.loading='lazy';img.onerror=()=>{img.alt='Foto tidak tersedia';};link.append(img,node('span','','Foto '+(i+1)+' · Buka'));row.append(link)}
-    if(canEdit(t)){const remove=node('button','text-btn','Lepas');remove.type='button';remove.onclick=async()=>{if(!confirm('Lepas foto dari transaksi? File tetap tersimpan di Drive.'))return;try{await jsonRequest(endpoint(t.id,a.id),{method:'DELETE'});showDetail(t)}catch(e){toast(e.message,true)}};row.append(remove)}return row
-   }))
-  }catch(e){if(version===detailVersion)container.replaceChildren(node('p','micro',e.message))}
+   renderRows(container,t,mergedRows(t.id,d.attachments),'detail')
+  }catch(e){if(version===detailVersion)loadError(container,e,()=>void showDetail(t))}
  }
- $('transactionDetail').addEventListener('close',()=>{detailTx=null;detailVersion++});
+ function refreshAttachmentViews(tx){
+  if(detailTx?.id===tx&&$('transactionDetail').open)void showDetail(detailTx);
+  if(editorTx?.id===tx&&$('editor').open)void showEditorPhotos(editorTx)
+ }
+ $('transactionDetail').addEventListener('close',()=>{detailTx=null;detailVersion++;if(viewerItem?.scope==='detail')closeViewer()});
+ $('editor').addEventListener('close',()=>{if(viewerItem?.scope==='editor')closeViewer()});
  return {refreshStatus,reset,prepareEditor,canSubmit,capture,enqueue,showDetail,pending}
 }

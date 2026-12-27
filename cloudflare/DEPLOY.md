@@ -43,3 +43,5 @@ Fitur ini memerlukan D1 aktif dan folder Google Drive pemilik yang sudah ada. La
 Foto diproses dan diverifikasi saat dipilih, sebelum menyimpan formulir. Pratinjau memakai JPEG yang sama dengan data upload. Jika foto gagal dibaca, hapus pilihan tersebut dan pilih ulang; format HEIC/HEIF yang tidak didukung browser perlu dikonversi ke JPG. Tes regresi lokal: `node cloudflare/test-photo-preview-node.mjs` (memerlukan sharp untuk pengujian, bukan untuk aplikasi produksi).
 
 Android: jika Photo Picker menghasilkan file yang tidak dapat dibaca (NotReadableError), gunakan **Pilih dari File Saya** (pemilih dokumen umum tanpa filter MIME), dengan foto yang sudah berada di penyimpanan lokal HP. Pilihan ini tetap melakukan validasi tipe dan ukuran foto sebelum upload.
+
+Foto tersimpan kini ditampilkan di Detail dan Edit; ketuk untuk membuka penampil layar penuh dalam CatKeu (tombol +, −, atur ulang zoom). Tidak ada tab baru atau perubahan terhadap transaksi. Gambar yang telah dimuat disimpan sementara di memori sesi (maks. 8), bukan cache permanen.

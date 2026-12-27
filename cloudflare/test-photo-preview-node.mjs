@@ -7,7 +7,7 @@ const require=createRequire(import.meta.url);
 const sharp=require('sharp');
 const ids=new Map(),messages=[],uploads=[];
 function element(tag='div'){
- return {tag,children:[],hidden:false,disabled:false,value:'',classList:{toggle(){}},append(...a){this.children.push(...a)},replaceChildren(...a){this.children=a},setAttribute(){},addEventListener(){},click(){this.onclick?.()}}
+ return {tag,children:[],hidden:false,disabled:false,value:'',style:{},open:false,events:{},classList:{toggle(){}},append(...a){this.children.push(...a)},replaceChildren(...a){this.children=a},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},addEventListener(k,fn){this.events[k]=fn},showModal(){this.open=true},close(){this.open=false;this.events.close?.()},click(){this.onclick?.()}}
 }
 const el=id=>{if(!ids.has(id))ids.set(id,element());return ids.get(id)};
 const imgBytes=src=>Buffer.from(src.split(',')[1],'base64');
@@ -25,11 +25,13 @@ Object.assign(globalThis,{FileReader:Reader,Image:Picture,document:{getElementBy
  const c={width:0,height:0,getContext(){return {fillRect(){},drawImage(img){c.src=img.buf}}},async toBlob(cb,type,q){try{const data=await sharp(c.src).resize(c.width,c.height).flatten({background:'white'}).jpeg({quality:Math.round(q*100)}).toBuffer();cb(new Blob([data],{type}))}catch{cb(null)}}};return c
 }}});
 const fetchReal=globalThis.fetch;
+let readyPhotos=[],downloads=0,downloadFailure=false;
 globalThis.fetch=async(path,options={})=>{
  if(path.startsWith('blob:'))return fetchReal(path,options);
  if(path.includes('/status'))return Response.json({ready:true,staging:true,configured:true,authorized:true});
  if(options.method==='POST'){uploads.push({path,body:Buffer.from(await options.body.arrayBuffer())});return Response.json({ok:true})}
- return Response.json({attachments:[]})
+ if(path.includes('/file?')){downloads++;if(downloadFailure)return Response.json({error:'Gagal membaca foto fixture.'},{status:502});return new Response(uploads[0].body,{headers:{'content-type':'image/jpeg'}})}
+ return Response.json({attachments:readyPhotos})
 };
 const {createAttachmentUI}=await import('./attachment-ui.js');
 const api={me:{role:'admin'},staging:{active:true}};
@@ -49,7 +51,7 @@ async function select(buffer,type,id='galleryPhoto',unreadable=false){
 }
 await select(sample,'image/png');
 assert.equal(ui.canSubmit(),true);
-const file=ui.capture()[0],preview=el('draftPhotos').children[0].children[0].src;
+const file=ui.capture()[0],preview=el('draftPhotos').children[0].children[0].children[0].src;
 assert.match(preview,/^data:image\/jpeg;base64,/);
 assert.equal(file.blob.type,'image/jpeg');assert.ok(file.blob.size<=2*1024*1024);
 assert.deepEqual(Buffer.from(await file.blob.arrayBuffer()),imgBytes(preview));
@@ -81,3 +83,43 @@ const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 assert.match(html,/<input type="file" id="localPhoto" multiple hidden>/);
 assert.match(html,/<button type="button" id="choosePhoto"[^>]*><svg/);
 console.log('PASS: Android provider unreadable error, alternate unfiltered local picker, replacement of failed draft, icon markup; PNG/JPG/WebP preview JPEG matches upload, no invalid upload.');
+
+// Opening a saved image is now a button-driven nested dialog, not navigation.
+const wait=async(fn)=>{for(let n=0;n<100;n++){if(fn())return;await new Promise(r=>setTimeout(r,10))}throw Error('timeout')};
+const event={passed:false,stopped:false,preventDefault(){this.passed=true},stopPropagation(){this.stopped=true}};
+ui.prepareEditor(null);
+const tx={id:'tx-remote'};
+readyPhotos=[{id:'photo-existing',state:'ready'}];
+el('transactionDetail').showModal();
+await ui.showDetail(tx);
+const row=el('detailAttachmentList').children[0],button=row.children[0],thumb=button.children[0].children[0];
+assert.equal(button.tag,'button');assert.equal(button.type,'button');assert.equal(button.href,undefined);
+await wait(()=>!thumb.hidden);
+assert.deepEqual(imgBytes(thumb.src),uploads[0].body);assert.equal(downloads,1);
+button.onclick(event);await wait(()=>el('photoViewer').open&&!el('photoViewerImage').hidden);
+assert.equal(event.passed,true);assert.equal(event.stopped,true);
+assert.equal(el('transactionDetail').open,true);assert.equal(el('editor').open,false);
+assert.equal(downloads,1);assert.deepEqual(imgBytes(el('photoViewerImage').src),uploads[0].body);
+el('photoZoomIn').onclick();assert.equal(el('photoViewerStage').style.width,'150%');
+el('photoZoomFit').onclick();assert.equal(el('photoViewerStage').style.width,'100%');
+el('closePhotoViewer').onclick(event);assert.equal(el('photoViewer').open,false);assert.equal(el('transactionDetail').open,true);
+el('transactionDetail').close();el('editor').showModal();ui.prepareEditor(tx);
+await wait(()=>el('editorAttachmentList').children[0]?.tag==='div');
+const editButton=el('editorAttachmentList').children[0].children[0];
+await wait(()=>!editButton.children[0].children[0].hidden);
+assert.equal(el('editorSavedPhotos').hidden,false);assert.equal(downloads,1);
+editButton.onclick(event);await wait(()=>el('photoViewer').open&&!el('photoViewerImage').hidden);
+el('closePhotoViewer').onclick(event);assert.equal(el('editor').open,true);
+assert.equal(uploads.length,1);
+// Failed download: preserve current form and allow retry without navigating.
+const txFailed={id:'tx-failed'};downloadFailure=true;ui.prepareEditor(txFailed);
+await wait(()=>el('editorAttachmentList').children[0]?.tag==='div');
+const badButton=el('editorAttachmentList').children[0].children[0];
+await wait(()=>badButton.children[0].children[1].textContent==='Gagal');
+badButton.onclick(event);await wait(()=>!el('retryPhotoViewer').hidden);
+assert.equal(el('editor').open,true);assert.match(el('photoViewerStatus').textContent,/Gagal/);
+downloadFailure=false;el('retryPhotoViewer').onclick(event);await wait(()=>!el('photoViewerImage').hidden);
+ui.reset();assert.equal(el('photoViewer').open,false);assert.equal(el('photoViewerImage').src,undefined);
+assert.equal(el('editorAttachmentList').children.length,0);assert.equal(el('detailAttachmentList').children.length,0);
+assert.match(html,/<dialog id="photoViewer"/);assert.match(html,/<div id="editorAttachmentList"/);
+console.log('PASS: inline full-screen viewer, buttons do not submit, zoom/reset, close preserves originating view, stored image shown in edit, same session image reused, retry and logout cleanup.');
