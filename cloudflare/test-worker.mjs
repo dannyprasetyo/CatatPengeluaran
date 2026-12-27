@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import worker from './worker.mjs';
+import {serial} from '../model.js';
 
 const origin='https://catat-test.workers.dev', rows=new Map();let refreshCount=0,writeCount=0,owner='owner@example.test';
+let storedCategories=null;
 class DB{
- prepare(sql){const make=(args=[])=>({bind:(...a)=>make(a),first:async()=>rows.get(args[0])||null,run:async()=>{
+ prepare(sql){const make=(args=[])=>({bind:(...a)=>make(a),first:async()=>sql.startsWith('SELECT names FROM category_reference')?(storedCategories===null?null:{names:storedCategories}):rows.get(args[0])||null,run:async()=>{
+  if(sql.startsWith('INSERT OR IGNORE INTO category_reference')){if(storedCategories===null)storedCategories=args[0];return {success:true}}
+  if(sql.startsWith('UPDATE category_reference')){if(storedCategories!==args[1])return {meta:{changes:0}};storedCategories=args[0];return {meta:{changes:1}}}
   if(sql.startsWith('INSERT INTO sessions')){const [id,refresh_token,access_token,token_expires,expires_at]=args;rows.set(id,{id,refresh_token,access_token,token_expires,expires_at})}
   else if(sql.startsWith('UPDATE sessions')){const [refresh_token,access_token,token_expires,id]=args;Object.assign(rows.get(id),{refresh_token,access_token,token_expires})}
   else if(sql.startsWith('DELETE FROM sessions WHERE id'))rows.delete(args[0]);
@@ -38,6 +42,17 @@ const read=await call('/api/transactions',{cookie:sid});assert.equal(read.status
 record.token_expires=Date.now()-1;const refreshed=await call('/api/transactions',{cookie:sid});assert.equal(refreshed.status,200);assert.equal(refreshCount,1);
 const cross=await call('/api/transactions',{method:'DELETE',cookie:sid,body:{target:{}},requestOrigin:'https://attacker.example'});assert.equal(cross.status,403);
 const invalid=await call('/api/transactions',{method:'POST',cookie:sid,body:{values:[1,'x','',-1,'','']}});assert.equal(invalid.status,400);assert.equal(writeCount,0);
+assert.equal(data.categories.length,17);assert.ok(data.categories.includes('Makanan Ringan'));assert.ok(!data.categories.includes('Pengiriman'));assert.equal((await call('/api/categories')).status,401);
+assert.equal((await call('/api/categories',{method:'POST',cookie:sid,body:{name:'Hobi'},requestOrigin:'https://attacker.example'})).status,403);
+let cat=await call('/api/categories',{method:'POST',cookie:sid,body:{name:'Hobi'}});assert.equal(cat.status,200);assert.ok((await cat.json()).categories.includes('Hobi'));
+assert.equal((await call('/api/categories',{method:'POST',cookie:sid,body:{name:'hobi'}})).status,409);
+cat=await call('/api/categories',{method:'GET',cookie:sid});assert.equal((await cat.json()).categories.length,18);
+cat=await call('/api/categories',{method:'DELETE',cookie:sid,body:{name:'Hobi'}});assert.equal(cat.status,200);assert.ok(!(await cat.json()).categories.includes('Hobi'));
+cat=await call('/api/categories',{method:'DELETE',cookie:sid,body:{name:'Makanan Ringan'}});assert.equal(cat.status,200);
+cat=await call('/api/categories',{method:'GET',cookie:sid});assert.ok(!(await cat.json()).categories.includes('Makanan Ringan'),'deleted initial category must not reappear');
+const badCat=await call('/api/transactions',{method:'POST',cookie:sid,body:{values:[serial('2026-12-27'),'Kategori manual','',10000,'','']}});assert.equal(badCat.status,400);assert.equal(writeCount,0);
+const removedCat=await call('/api/transactions',{method:'POST',cookie:sid,body:{values:[serial('2026-12-27'),'Makanan Ringan','',10000,'','']}});assert.equal(removedCat.status,400);assert.equal(writeCount,0);
+console.log('PASS: seeded 17 references, owner-only categories, persisted add/delete, duplicate rejection, manual and removed category rejected by server.');
 const selected=sheetRows[1];const deletion=await call('/api/transactions',{method:'DELETE',cookie:sid,body:{target:{row:12,raw:selected}}});assert.equal(deletion.status,200);assert.equal(writeCount,1);const reread=await call('/api/transactions',{cookie:sid});const remaining=(await reread.json()).rows;assert.deepEqual(remaining.map(row=>row[1]),['Makan','Kantor']);const stale=await call('/api/transactions',{method:'DELETE',cookie:sid,body:{target:{row:12,raw:selected}}});assert.equal(stale.status,409);assert.equal(writeCount,1);console.log('PASS: 3 → 2 rows, non-target transactions preserved, repeated deletion blocked.');
 const logout=await call('/auth/logout',{method:'POST',cookie:sid});assert.equal(logout.status,200);assert.equal(rows.size,0);assert.equal((await call('/api/transactions',{cookie:sid})).status,401);
 console.log('PASS: PKCE/state, owner-only login, encrypted D1 credentials, persistent HttpOnly cookie, server refresh, cross-origin denial, invalid write blocked, logout, and no real spreadsheet writes.');
