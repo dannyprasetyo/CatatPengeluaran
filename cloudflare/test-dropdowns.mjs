@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createDropdowns,visibleOptions,dropdownGeometry} from './dropdowns.js';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const selectIds=[...html.matchAll(/<select id="([^"]+)"/g)].map(m=>m[1]);
-assert.equal(selectIds.length,9);
+assert.equal(selectIds.length,10);
 class Element {
  constructor(tag,id=''){this.tag=tag;this.id=id;this.style={};this.offsetHeight=280;this.children=[];this.attrs={};this.dataset={};this.handlers={};this.value='';this.disabled=false;this.hidden=false;this.open=false;this.isConnected=true;this.textContent='';this.className='';this.classList={toggle:(name,yes)=>{const s=new Set(this.className.split(' ').filter(Boolean));yes?s.add(name):s.delete(name);this.className=[...s].join(' ')}}}
  append(...els){for(const e of els){if(e.parent)e.parent.children=e.parent.children.filter(n=>n!==e);e.parent=this;this.children.push(e)}}
@@ -30,7 +30,7 @@ const body=new Element('body'),editor=new Dialog('dialog','editor');
 body.append(editor);
 let calls=0;
 const defs={
- period:[['month','Bulan ini'],['year','Tahun ini']],monthChoice:[['01','Januari'],['05','Mei']],historyMonthChoice:[['01','Januari'],['05','Mei']],historyYearChoice:[['2026','2026'],['2025','2025']],
+ period:[['month','Bulan ini'],['year','Tahun ini']],monthChoice:[['01','Januari'],['05','Mei']],yearChoice:[['2026','2026'],['2025','2025']],historyMonthChoice:[['01','Januari'],['05','Mei']],historyYearChoice:[['2026','2026'],['2025','2025']],
  dashUser:[['','Semua data'],['self','Data saya'],['name:Sissy','Sissy']],historyUser:[['','Semua data'],['name:Sissy','Sissy']],insightUser:[['','Semua data'],['self','Data saya']],
  historyCat:[['','Semua kategori'],['Parkir','🅿️ Parkir']],category:[['','Pilih kategori',true],['Kantor','🏢 Kantor'],['Parkir','🅿️ Parkir'],['Lama','Kategori lama',true]]
 };
@@ -54,6 +54,7 @@ choose('historyMonthChoice');assert.equal(sheet.open,true);assert.equal(sheet.da
 pick('05');assert.equal(byId('historyMonthChoice').value,'05');assert.equal(calls,1);assert.equal(sheet.open,false);assert.equal(byId('historyMonthChoiceChoiceTrigger').children[0].textContent,'Mei');
 byId('historyMonthChoice').value='01';dropdowns.sync();assert.equal(byId('historyMonthChoiceChoiceTrigger').children[0].textContent,'Januari');
 choose('historyYearChoice');pick('2025');assert.equal(byId('historyYearChoice').value,'2025');
+choose('yearChoice');assert.ok(list.className.includes('choice-grid'));assert.equal(search.hidden,true);pick('2025');assert.equal(byId('yearChoice').value,'2025');assert.equal(byId('yearChoiceChoiceTrigger').children[0].textContent,'2025');
 choose('dashUser');pick('name:Sissy');assert.equal(byId('dashUser').value,'name:Sissy');
 choose('historyCat');pick('');assert.equal(byId('historyCat').value,'');
 choose('period');sheet.dispatchEvent(new Event('cancel',{cancelable:true}));assert.equal(sheet.open,false);assert.equal(byId('period').value,'month');
@@ -68,7 +69,7 @@ assert.equal(account.attrs.list,undefined);choose('account');search.value='tun';
 accountOptions.replaceChildren();dropdowns.sync();assert.equal(byId('accountChoiceTrigger').disabled,true);
 assert.equal(visibleOptions([{value:'a',label:'A',disabled:true},{value:'b',label:'B',disabled:false}],'b').length,1);
 assert.equal(focused,byId('accountChoiceTrigger'));
-console.log('PASS: all 9 native selects enhanced, initial/changed selection and change events, calendar grid, search, reference-only categories, legacy edit, validation, disable, cancellation, nested editor, optional manual account.');
+console.log('PASS: all 10 native selects enhanced, initial/changed selection and change events, calendar grid, search, reference-only categories, legacy edit, validation, disable, cancellation, nested editor, optional manual account.');
 
 // Geometry stays anchored when possible, chooses the other side or scrolls if space is limited.
 const vp={left:0,top:0,width:393,height:852};

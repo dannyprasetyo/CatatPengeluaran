@@ -438,11 +438,11 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .skin-choice input{margin:0;min-height:0;width:19px;height:19px;flex:0 0 19px;accent-color:var(--accent)}
 /* The same G emblem is used by both the operating system and the initial in-app loading screen. */
 .launch-logo,.launch-name{display:none}
-#busy.launching{background:var(--surface);color:var(--text);backdrop-filter:none;gap:14px}
-#busy.launching .launch-logo{display:block;width:96px;height:96px;border-radius:24px;box-shadow:0 12px 28px #0002}
-#busy.launching .launch-name{display:block;font-size:1.5rem;letter-spacing:-.04em}
-#busy.launching .spinner{width:23px;height:23px;border-color:var(--line);border-top-color:var(--accent)}
-#busy.launching #busyText{font-size:.8rem;color:var(--muted);font-weight:500}
+#busy.launching{background:#000;color:#fff;backdrop-filter:none;gap:12px}
+#busy.launching .launch-logo{display:block;width:64px;height:64px;border-radius:16px;box-shadow:0 8px 24px #14b8a622}
+#busy.launching .launch-name{display:block;font-size:1.2rem;letter-spacing:-.04em}
+#busy.launching .spinner{width:23px;height:23px;border-color:#29343b;border-top-color:#5eead4}
+#busy.launching #busyText{font-size:.8rem;color:#a5afbd;font-weight:500}
 
 /* Compact history: search + disclosure control, one bordered card per date. */
 .history-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:center}

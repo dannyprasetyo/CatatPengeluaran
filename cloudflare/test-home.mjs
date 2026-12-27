@@ -88,3 +88,20 @@ assert.match(css,/@keyframes donut-sweep\{from\{--donut-sweep:0deg;opacity:\.4\}
 assert.match(css,/@keyframes chart-grow\{from\{transform:scaleX\(0\)\}to\{transform:scaleX\(1\)\}/);
 assert.match(css,/@media\(prefers-reduced-motion:reduce\).*\.donut-slices\{--donut-sweep:360deg;mask-image:none\}/);
 console.log('PASS: compact filter controls and summary preserve selected date/user, chart data and drilldown remain intact, donut/bars have animation and reduced-motion fallback.');
+
+// Dashboard year picker follows historical data, with the current year available even without transactions.
+assert.match(home,/<select id="yearChoice"><\/select>/);
+const yearSource=source.slice(source.indexOf('function syncDashboardYears(){'),source.indexOf('function renderDash(){'));
+const choice={value:'',options:[],replaceChildren(...options){this.options=options}};
+const yearCtx={items:[],today:()=> '2026-12-27',$:()=>choice,Option:class{constructor(text,value){this.text=text;this.value=value}}};
+vm.createContext(yearCtx);vm.runInContext(yearSource,yearCtx);
+yearCtx.syncDashboardYears();assert.equal(choice.value,'2026');assert.deepEqual(choice.options.map(o=>o.value),['2026']);
+yearCtx.items=[{date:'2022-11-01'},{date:'2023-05-20'}];yearCtx.syncDashboardYears();
+assert.deepEqual(choice.options.map(o=>o.value),['2026','2025','2024','2023','2022']);
+choice.value='2023';yearCtx.syncDashboardYears();assert.equal(choice.value,'2023');
+yearCtx.items=[];yearCtx.syncDashboardYears();assert.equal(choice.value,'2023');
+assert.match(css,/#busy\.launching\{background:#000;/);
+assert.match(css,/#busy\.launching \.launch-logo\{display:block;width:64px;height:64px;/);
+const manifest=JSON.parse(readFileSync(new URL('../manifest.webmanifest',import.meta.url),'utf8'));
+assert.equal(manifest.background_color,'#000000');assert.equal(manifest.theme_color,'#000000');
+console.log('PASS: dashboard year picker, historical years, preserved selection, compact black splash.');
