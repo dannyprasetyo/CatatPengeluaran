@@ -12,11 +12,13 @@ const decode=r=>({...r,data:r.data===null?null:JSON.parse(r.data),base:r.base===
 const encode=r=>r===null?null:JSON.stringify(r);
 const err=(status,message)=>Object.assign(new Error(message),{status});
 const stmt=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
+const initialized=new WeakSet();
 export async function initStage(env){
+ if(initialized.has(env.DB))return;
  await env.DB.batch([
   env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_stage_meta (id INTEGER PRIMARY KEY CHECK(id=1), title TEXT NOT NULL, table_name TEXT NOT NULL, last_sync INTEGER NOT NULL, last_attempt INTEGER NOT NULL, error TEXT NOT NULL)'),
   env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_stage_rows (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, data TEXT, base TEXT, rev INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL CHECK(state IN (\'synced\',\'pending\',\'conflict\')), error TEXT NOT NULL DEFAULT \'\')')
- ]);
+ ]);initialized.add(env.DB);
 }
 export async function stageMeta(env){await initStage(env);return env.DB.prepare('SELECT * FROM catkeu_stage_meta WHERE id=1').first()}
 async function records(env){return (await env.DB.prepare('SELECT * FROM catkeu_stage_rows ORDER BY seq').all()).results.map(decode)}
@@ -25,20 +27,23 @@ const metadata=m=>({title:m.title,tableName:m.table_name});
 function stageInfo(m,rows){return {active:true,pending:rows.filter(r=>r.state==='pending').length,conflicts:rows.filter(r=>r.state==='conflict').length,lastSync:m.last_sync,lastAttempt:m.last_attempt,error:m.error,conflictItems:rows.filter(r=>r.state==='conflict').map(r=>({id:r.id,rev:r.rev,data:r.data||r.base,deleted:r.data===null,error:r.error})),nextSync:(Math.floor(Date.now()/3600000)+1)*3600000}}
 export async function readStage(env,m){
  const rows=await records(env),visible=rows.filter(r=>r.data!==null);
- return {rows:visible.map(r=>r.data),identities:visible.map(r=>({id:r.id,rev:r.rev,state:r.state})),meta:metadata(m),staging:stageInfo(m,rows)};
+ return {rows:visible.map(r=>r.data),identities:visible.map(r=>({id:r.id,seq:r.seq,rev:r.rev,state:r.state})),meta:metadata(m),staging:stageInfo(m,rows)};
 }
 function insert(env,id,data,base,state){return stmt(env,'INSERT INTO catkeu_stage_rows (id,data,base,state) VALUES (?,?,?,?)',id,encode(data),encode(base),state)}
 function update(env,r,data,base,state,error=''){return stmt(env,'UPDATE catkeu_stage_rows SET data=?,base=?,state=?,error=?,rev=rev+1 WHERE id=? AND rev=?',encode(data),encode(base),state,error,r.id,r.rev)}
 async function batch(env,requests){if(requests.length)await env.DB.batch(requests)}
 function validId(id){return typeof id==='string'&&ID.test(id)}
+const delta=r=>({id:r.id,seq:r.seq,rev:r.rev,state:r.state,data:r.data});
 // On retry, a unique client-generated ID makes inserts idempotent. A tombstone is retained.
 export async function stageWrite(env,auth,method,d,validate,checkCategory){
  if(method==='POST'){
   if(!validId(d?.id))throw err(400,'ID transaksi belum valid. Muat ulang CatKeu.');
   const data=[...await checkCategory(validate(d.values)),auth.user.name];
+  const created=await stmt(env,"INSERT INTO catkeu_stage_rows (id,data,base,state) VALUES (?,?,NULL,'pending') ON CONFLICT(id) DO NOTHING RETURNING seq,id,data,base,rev,state",d.id,encode(data)).first();
+  if(created)return delta(decode(created));
   const old=await stmt(env,'SELECT * FROM catkeu_stage_rows WHERE id=?',d.id).first();
-  if(old){const r=decode(old);if(equal(r.data,data)&&r.data?.[6]===auth.user.name)return;throw err(409,'ID transaksi sudah digunakan. Muat ulang dan periksa riwayat.')}
-  await insert(env,d.id,data,null,'pending').run();return;
+  if(old){const r=decode(old);if(equal(r.data,data)&&r.data?.[6]===auth.user.name)return delta(r);}
+  throw err(409,'ID transaksi sudah digunakan. Muat ulang dan periksa riwayat.');
  }
  const target=d?.target;
  if(!validId(target?.id)||!Number.isSafeInteger(target.rev))throw err(409,'Versi aplikasi atau transaksi sudah berubah. Muat ulang.');
@@ -51,7 +56,9 @@ export async function stageWrite(env,auth,method,d,validate,checkCategory){
  if(r.state==='conflict')throw err(409,'Transaksi konflik dengan spreadsheet. Admin perlu menyelesaikan konflik terlebih dahulu.');
  const data=method==='DELETE'?null:[...await checkCategory(validate(d.values),{raw:r.data}),r.data[6]];
  const state=equal(data,r.base)?'synced':'pending';
- await update(env,r,data,r.base,state).run();
+ const changed=await update(env,r,data,r.base,state).run();
+ if(changed.meta?.changes!==1)throw err(409,'Transaksi sudah berubah. Muat ulang.');
+ return delta({...r,data,state,rev:r.rev+1});
 }
 
 // Read both effective values and formulas. Refuse IDs with formulas, duplicate IDs or

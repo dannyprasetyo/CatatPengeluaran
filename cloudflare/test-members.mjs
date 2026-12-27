@@ -4,7 +4,8 @@ import {generateKeyPairSync} from 'node:crypto';
 import worker,{SheetWriter} from './worker.mjs';
 import {serial} from '../model.js';
 const db=new DatabaseSync(':memory:');
-const DB={prepare(sql){const make=(args=[])=>({bind:(...v)=>make(v),first:async()=>db.prepare(sql).get(...args)||null,all:async()=>({results:db.prepare(sql).all(...args)}),run:async()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}})});return make()},async batch(q){return Promise.all(q.map(x=>x.run()))}};
+const sqlTrace=[];
+const DB={prepare(sql){sqlTrace.push(sql);const make=(args=[])=>({bind:(...v)=>make(v),first:async()=>db.prepare(sql).get(...args)||null,all:async()=>({results:db.prepare(sql).all(...args)}),run:async()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}})});return make()},async batch(q){return Promise.all(q.map(x=>x.run()))}};
 const origin='https://catkeu.test',owner='danny@example.test',member='member@example.test';
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const env={DB,GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'mock-secret',OWNER_EMAIL:owner,SPREADSHEET_ID:'test',APP_ORIGIN:origin,SESSION_ENCRYPTION_KEY:Buffer.alloc(32,3).toString('base64'),GOOGLE_SERVICE_ACCOUNT_JSON:JSON.stringify({type:'service_account',client_email:'service@example.test',private_key:privateKey.export({type:'pkcs8',format:'pem'})})};
@@ -152,3 +153,23 @@ assert.deepEqual(rows.map(r=>r.slice(0,7)),beforeLarge);assert.deepEqual(data.ro
 await worker.scheduled({},env);
 data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.rows.length,1253);assert.equal(data.staging.error,'');
 console.log('PASS: 1,253-row migration with unchanged A:G and unique IDs.');
+
+// A warm compact save should not re-read the entire ledger, users, icons or DDL.
+const fastId=crypto.randomUUID(),largeBytes=Buffer.byteLength(JSON.stringify(data)),sheetWrites=writes,sheetReads=reads;
+sqlTrace.length=0;
+const fastResponse=await call('/api/transactions','POST',memberSession.cookie,{id:fastId,values:vals,compact:true});
+assert.equal(fastResponse.status,200);
+const fastText=await fastResponse.text(),fast=JSON.parse(fastText),fastQueries=sqlTrace.length;
+assert.deepEqual(Object.keys(fast).sort(),['change','ok']);assert.equal(fast.change.id,fastId);assert.equal(fast.change.data[6],'Ayu');assert.equal(fast.change.state,'pending');
+assert.ok(Buffer.byteLength(fastText)<500);assert.equal(fastQueries,4);assert.ok(!sqlTrace.some(q=>q.includes('ORDER BY seq')||q.includes('CREATE TABLE')));
+assert.equal(writes,sheetWrites);assert.equal(reads,sheetReads);
+const retry=await (await call('/api/transactions','POST',memberSession.cookie,{id:fastId,values:vals,compact:true})).json();
+assert.deepEqual(retry,fast);
+const editFast=await call('/api/transactions','PATCH',memberSession.cookie,{target:{...fast.change,raw:fast.change.data},values:newer,compact:true});
+assert.equal(editFast.status,200);const changed=(await editFast.json()).change;assert.equal(changed.rev,fast.change.rev+1);assert.equal(changed.data[2],'Edited staged');
+assert.equal((await call('/api/transactions','PATCH',memberSession.cookie,{target:{...fast.change,raw:fast.change.data},values:vals,compact:true})).status,409);
+const fastDelete=await call('/api/transactions','DELETE',memberSession.cookie,{target:{...changed,raw:changed.data},compact:true});
+assert.equal(fastDelete.status,200);assert.equal((await fastDelete.json()).change.data,null);
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.equal(data.rows.length,1253);assert.equal(data.staging.pending,0);
+console.log('PASS: warm compact save: '+fastQueries+' database queries, '+Buffer.byteLength(fastText)+' bytes vs '+largeBytes+' bytes full snapshot; retry, edit, delete and stale revision checks.');

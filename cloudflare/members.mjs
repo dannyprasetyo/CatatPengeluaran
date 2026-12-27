@@ -3,10 +3,14 @@ const enc=new TextEncoder();
 const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const encode=x=>b64(enc.encode(JSON.stringify(x)));
 export const owner=env=>({email:env.OWNER_EMAIL.trim().toLowerCase(),name:'Danny',role:'admin',active:1});
+const initialized=new WeakSet();
 export async function initMembers(env){
- await env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_members (email TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, active INTEGER NOT NULL)').run();
- await env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_identity (id TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at INTEGER NOT NULL)').run();
- await env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_multiuser (id INTEGER PRIMARY KEY)').run();
+ if(initialized.has(env.DB))return;
+ await env.DB.batch([
+   env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_members (email TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, active INTEGER NOT NULL)'),
+   env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_identity (id TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at INTEGER NOT NULL)'),
+   env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_multiuser (id INTEGER PRIMARY KEY)')
+  ]);initialized.add(env.DB);
 }
 export async function enabled(env){
  if(!env.GOOGLE_SERVICE_ACCOUNT_JSON)return false;

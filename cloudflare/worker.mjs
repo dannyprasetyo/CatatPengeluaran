@@ -67,10 +67,17 @@ async function callback(req,env,origin,url){
 async function session(req,env){
  const sid=getCookie(req,COOKIE);if(!/^[A-Za-z0-9_-]{43}$/.test(sid))bad(401,'Masuk dengan Google terlebih dahulu.');
  const id=await digest(sid);
- const multi=await enabled(env);
- if(multi){
-  const identity=await env.DB.prepare('SELECT email,expires_at FROM catkeu_identity WHERE id=?').bind(id).first();
-  if(identity){const user=await findMember(env,identity.email);if(!user||identity.expires_at<=Date.now())bad(401,'Akun tidak aktif atau sesi berakhir.');return {id,user,multi:true};}
+ let multi=false;
+ if(env.GOOGLE_SERVICE_ACCOUNT_JSON){
+  await initMembers(env);
+  // One fresh lookup checks migration, session and membership; permission is never cached.
+  const identity=await env.DB.prepare('SELECT i.email,i.expires_at,m.name,m.active FROM catkeu_multiuser u LEFT JOIN catkeu_identity i ON i.id=? LEFT JOIN catkeu_members m ON m.email=i.email WHERE u.id=1').bind(id).first();
+  multi=!!identity;
+  if(identity?.email){
+   const admin=owner(env),user=identity.email===admin.email?admin:identity.active===1?{email:identity.email,name:identity.name,active:1,role:'member'}:null;
+   if(!user||identity.expires_at<=Date.now())bad(401,'Akun tidak aktif atau sesi berakhir.');
+   return {id,user,multi:true};
+  }
  }
  const row=await env.DB.prepare('SELECT * FROM sessions WHERE id = ?').bind(id).first();
  if(!row||row.expires_at<=Date.now()){if(row)await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(id).run();bad(401,'Sesi berakhir. Masuk kembali.')}
@@ -85,15 +92,23 @@ async function session(req,env){
 async function logout(req,env){const sid=getCookie(req,COOKIE);if(/^[A-Za-z0-9_-]{43}$/.test(sid)){const id=await digest(sid);await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(id).run();if(await enabled(env))await env.DB.prepare('DELETE FROM catkeu_identity WHERE id=?').bind(id).run();}return json({ok:true},200,{'set-cookie':cookie(COOKIE,'',0)})}
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))bad(415,'Format permintaan tidak valid.');const text=await req.text();if(text.length>32768)bad(413,'Data terlalu besar.');try{return JSON.parse(text)}catch{bad(400,'Permintaan tidak valid.')}}
 const INITIAL_CATEGORIES=["Belanja Dapur","Elektronik & Gadget","Hiburan & Game","Hunian & Tagihan","Kantor","Kebutuhan Rumah Tangga","Kesehatan","Makan Utama","Makanan Ringan","Pakaian & Aksesori","Parkir","Pendidikan & Administrasi","Perawatan Diri","Perawatan Kendaraan","Perjalanan & Mudik","Pulsa & Internet","Transportasi"];
+const categorySchema=new WeakSet(),iconSchema=new WeakSet();
+async function initializeSchema(cache,db,fn){
+ if(cache.has(db))return;await fn();cache.add(db);
+}
 async function readCategories(env){
- await env.DB.prepare('CREATE TABLE IF NOT EXISTS category_reference (id INTEGER PRIMARY KEY CHECK (id=1), names TEXT NOT NULL)').run();
- await env.DB.prepare('INSERT OR IGNORE INTO category_reference (id,names) VALUES (1,?)').bind(JSON.stringify(INITIAL_CATEGORIES)).run();
+ await initializeSchema(categorySchema,env.DB,async()=>{
+  await env.DB.batch([
+   env.DB.prepare('CREATE TABLE IF NOT EXISTS category_reference (id INTEGER PRIMARY KEY CHECK (id=1), names TEXT NOT NULL)'),
+   env.DB.prepare('INSERT OR IGNORE INTO category_reference (id,names) VALUES (1,?)').bind(JSON.stringify(INITIAL_CATEGORIES))]);
+ });
  const row=await env.DB.prepare('SELECT names FROM category_reference WHERE id=1').first();
+ if(!row)bad(503,'Referensi kategori belum tersedia. Muat ulang aplikasi.');
  const names=JSON.parse(row.names);if(!Array.isArray(names)||!names.every(n=>typeof n==='string'))bad(503,'Referensi kategori tidak valid.');
  return {names,stored:row.names};
 }
 async function readCategoryIcons(env){
- await env.DB.prepare('CREATE TABLE IF NOT EXISTS category_icons (name TEXT PRIMARY KEY COLLATE NOCASE, icon TEXT NOT NULL)').run();
+ await initializeSchema(iconSchema,env.DB,()=>env.DB.prepare('CREATE TABLE IF NOT EXISTS category_icons (name TEXT PRIMARY KEY COLLATE NOCASE, icon TEXT NOT NULL)').run());
  const {results}=await env.DB.prepare('SELECT name, icon FROM category_icons ORDER BY name').all();
  return results.filter(r=>typeof r.name==='string'&&isCategoryIcon(r.icon));
 }
@@ -139,7 +154,11 @@ async function transactions(req,env){
   const meta=await stageMeta(env);
   if(meta){
    try{
-    if(req.method!=='GET')await stageWrite(env,auth,req.method,await body(req),validatedValues,(v,t)=>checkCategory(env,v,t));
+    if(req.method!=='GET'){
+     const input=await body(req),change=await stageWrite(env,auth,req.method,input,validatedValues,(v,t)=>checkCategory(env,v,t));
+     // Fast acknowledgement after D1 commits; old clients still receive a full snapshot.
+     if(input.compact===true)return json({ok:true,change});
+    }
     const data=await readStage(env,meta);
     if(auth.user.role!=='admin')delete data.staging.conflictItems;
     return json({...data,categories:(await readCategories(env)).names,categoryIcons:await readCategoryIcons(env),me:{name:auth.user.name,role:auth.user.role},multiuser:true,canActivate:false,users:(await members(env)).map(u=>({name:u.name,active:u.active}))});
