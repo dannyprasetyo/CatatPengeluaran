@@ -588,3 +588,5 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 #detailAttachmentList{min-width:0}
 
 .draft-photo-state{display:grid;place-items:center;height:100%;padding:12px 6px;font-size:.72rem;text-align:center;color:var(--muted);overflow-wrap:anywhere}.photo-error{color:var(--danger,#b64d54);font-weight:600}
+
+.attachment-actions button,.attachment-local{display:flex;align-items:center;justify-content:center;gap:7px}.attachment-actions svg,.attachment-local svg{flex-shrink:0;width:19px;height:19px}.attachment-local{justify-self:center;min-height:40px;padding:7px 12px;font-size:.82rem;color:var(--accent)}

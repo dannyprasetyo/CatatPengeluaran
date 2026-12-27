@@ -9,7 +9,7 @@ async function jsonRequest(path,options={}){
 // Materialise Android content-provider files before the picker input is reset.
 const MAX_INPUT=25*1024*1024,MAX_OUTPUT=2*1024*1024;
 const readFile=(blob,method)=>new Promise((resolve,reject)=>{
- const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(new Error('Foto tidak dapat dibaca. Pilih ulang foto dari galeri.'));reader[method](blob)
+ const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(reader.error||new Error('File tidak dapat dibaca.'));reader[method](blob)
 });
 function rasterType(bytes,declared){
  const b=new Uint8Array(bytes),ascii=(offset,len)=>String.fromCharCode(...b.subarray(offset,offset+len));
@@ -45,7 +45,14 @@ async function decodePhoto(blob){
 export async function compressPhoto(file){
  if(!file||!file.size||file.size>MAX_INPUT)throw new Error('Pilih foto yang tidak kosong dengan ukuran maksimal 25 MB.');
  let bytes;
- try{bytes=await file.arrayBuffer()}catch{bytes=await readFile(file,'readAsArrayBuffer')}
+ // Read immediately while the Android picker grant is fresh. Some providers do not
+ // support one of the two reader APIs; never keep the original provider File for upload.
+ try{bytes=await readFile(file,'readAsArrayBuffer')}catch(first){
+  try{bytes=await file.arrayBuffer()}catch(second){
+   const reason=first?.name==='NotReadableError'||second?.name==='NotReadableError'?' (NotReadableError)':'';
+   throw new Error('HP tidak mengizinkan pembacaan file foto'+reason+'. Unduh/simpan foto ke HP, lalu pilih dari File Saya.')
+  }
+ }
  if(!bytes.byteLength)throw new Error('Foto kosong atau tidak dapat dibaca. Pilih ulang foto.');
  const src=new Blob([bytes],{type:rasterType(bytes,file.type)}),img=await decodePhoto(src);
  try{
@@ -93,9 +100,10 @@ export function createAttachmentUI(getApi,toast,canEdit){
    const remove=node('button','draft-photo-remove','×');remove.type='button';remove.setAttribute('aria-label','Hapus foto pilihan');remove.onclick=()=>{selected=selected.filter(x=>x!==f);renderDraft()};box.append(remove);return box
   }));
   const problem=selected.find(f=>f.error),loading=selected.some(f=>!f.blob&&!f.error);
-  $('editorPhotoStatus').textContent=problem?problem.error+' Hapus foto yang gagal, lalu pilih ulang.':loading?'Menyiapkan pratinjau foto…':(existing?existing+' foto sudah tersimpan. ':'')+(selected.length?selected.length+' foto siap diunggah. ':'')+'Maksimal 3 foto. Foto diunggah setelah transaksi tersimpan.';
+  $('editorPhotoStatus').textContent=problem?problem.error+' Pilih ulang untuk mengganti foto yang gagal.':loading?'Menyiapkan pratinjau foto…':(existing?existing+' foto sudah tersimpan. ':'')+(selected.length?selected.length+' foto siap diunggah. ':'')+'Maksimal 3 foto. Foto diunggah setelah transaksi tersimpan.';
   $('editorPhotoStatus').classList.toggle('photo-error',!!problem);
-  $('takePhoto').disabled=$('choosePhoto').disabled=loading||selected.length+existing>=3;
+  const blocked=loading||selected.filter(f=>!f.error).length+existing>=3;
+  $('takePhoto').disabled=$('choosePhoto').disabled=$('chooseLocalPhoto').disabled=blocked;
  }
  function prepareEditor(t){
   clearSelected();existing=0;const version=++editorVersion;
@@ -105,7 +113,9 @@ export function createAttachmentUI(getApi,toast,canEdit){
   if(t?.id)jsonRequest(endpoint(t.id)).then(d=>{if(version!==editorVersion)return;existing=d.attachments.length;renderDraft()}).catch(()=>{})
  }
  async function chooseFiles(files){
-  if(!ready)return;
+  if(!ready||!files.length)return;
+  // A new selection replaces failed draft placeholders, never successful photos.
+  selected=selected.filter(f=>!f.error);
   const version=editorVersion,jobs=[];
   for(const file of files){
    if(selected.length+existing>=3){toast('Maksimal 3 foto per transaksi.',true);break}
@@ -130,7 +140,10 @@ export function createAttachmentUI(getApi,toast,canEdit){
   renderDraft();await Promise.allSettled(jobs)
  }
  $('takePhoto').onclick=()=>$('cameraPhoto').click();$('choosePhoto').onclick=()=>$('galleryPhoto').click();
- for(const id of ['cameraPhoto','galleryPhoto'])$(id).onchange=async()=>{
+ // Unfiltered chooser intentionally opens the OS document picker on Android,
+ // rather than the image-only Photo Picker. Raster validation still runs locally.
+ $('chooseLocalPhoto').onclick=()=>$('localPhoto').click();
+ for(const id of ['cameraPhoto','galleryPhoto','localPhoto'])$(id).onchange=async()=>{
   const input=$(id);
   // Never clear the input until all selected files have been copied/decoded.
   try{await chooseFiles(Array.from(input.files||[]))}finally{input.value=''}

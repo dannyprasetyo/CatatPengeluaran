@@ -2,6 +2,7 @@
 // for real raster decoding/encoding. Requires sharp as a development-only dependency.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
 const require=createRequire(import.meta.url);
 const sharp=require('sharp');
 const ids=new Map(),messages=[],uploads=[];
@@ -11,7 +12,7 @@ function element(tag='div'){
 const el=id=>{if(!ids.has(id))ids.set(id,element());return ids.get(id)};
 const imgBytes=src=>Buffer.from(src.split(',')[1],'base64');
 class Reader{
- async readAsArrayBuffer(blob){try{this.result=await blob.arrayBuffer();this.onload()}catch{this.onerror()}}
+ async readAsArrayBuffer(blob){try{this.result=await blob.arrayBuffer();this.onload()}catch(e){this.error=e;this.onerror()}}
  async readAsDataURL(blob){try{this.result='data:'+blob.type+';base64,'+Buffer.from(await blob.arrayBuffer()).toString('base64');this.onload()}catch{this.onerror()}}
 }
 class Picture{
@@ -36,12 +37,12 @@ const ui=createAttachmentUI(()=>api,(message,error)=>messages.push({message,erro
 await ui.refreshStatus();ui.prepareEditor(null);
 const src=sharp({create:{width:2400,height:1200,channels:4,background:'#01ceaf80'}});
 const sample=await src.clone().png().toBuffer(),jpg=await src.clone().jpeg().toBuffer(),webp=await src.clone().webp().toBuffer();
-async function select(buffer,type){
- const input=el('galleryPhoto');let cleared=false;
+async function select(buffer,type,id='galleryPhoto',unreadable=false){
+ const input=el(id);let cleared=false;
  // Simulate Android picker losing access if value is cleared before bytes get copied.
  let value='provider-file';
  Object.defineProperty(input,'value',{configurable:true,get(){return value},set(v){value=v;cleared=v===''}});
- input.files=[{type,size:buffer.byteLength,async arrayBuffer(){await new Promise(r=>setTimeout(r,15));if(cleared)throw Error('provider token released');return new Uint8Array(buffer).buffer}}];
+ input.files=[{type,size:buffer.byteLength,async arrayBuffer(){await new Promise(r=>setTimeout(r,15));if(unreadable)throw new DOMException('fixture unreadable provider','NotReadableError');if(cleared)throw Error('provider token released');return new Uint8Array(buffer).buffer}}];
  const processing=input.onchange();
  assert.equal(ui.canSubmit(),false);assert.equal(input.value,'provider-file');
  await processing;assert.equal(input.value,'');
@@ -63,4 +64,20 @@ await select(Buffer.from('not a picture'),'image/jpeg');
 assert.equal(ui.canSubmit(),false);assert.equal(ui.capture().length,0);assert.match(el('editorPhotoStatus').textContent,/Foto|foto/);
 el('draftPhotos').children[0].children.at(-1).onclick();assert.equal(ui.canSubmit(),true);assert.equal(uploads.length,1);
 await select(sample,'image/png');assert.equal(ui.canSubmit(),true);
-console.log('PASS: Android provider file read before reset, actual PNG/JPG/WebP bytes, preview JPEG identical to upload, resize, untyped files, invalid format blocked before save, reselect.');
+// Simulate a real Android provider refusing any attempt to read the selected file.
+el('draftPhotos').children[0].children.at(-1).onclick();
+await select(sample,'image/png','galleryPhoto',true);
+assert.equal(ui.canSubmit(),false);
+assert.match(el('editorPhotoStatus').textContent,/NotReadableError.*File Saya/);
+assert.equal(uploads.length,1);
+assert.equal(el('chooseLocalPhoto').disabled,false);
+let opened=false;el('localPhoto').click=()=>opened=true;el('chooseLocalPhoto').onclick();assert.equal(opened,true);
+// A readable local file replaces ONLY the failed draft, without any upload until commit.
+await select(sample,'image/png','localPhoto');
+assert.equal(ui.canSubmit(),true);assert.equal(ui.capture().length,1);
+assert.equal(el('draftPhotos').children.length,1);
+assert.equal(uploads.length,1);
+const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+assert.match(html,/<input type="file" id="localPhoto" multiple hidden>/);
+assert.match(html,/<button type="button" id="choosePhoto"[^>]*><svg/);
+console.log('PASS: Android provider unreadable error, alternate unfiltered local picker, replacement of failed draft, icon markup; PNG/JPG/WebP preview JPEG matches upload, no invalid upload.');

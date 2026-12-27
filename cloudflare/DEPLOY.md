@@ -41,3 +41,5 @@ Fitur ini memerlukan D1 aktif dan folder Google Drive pemilik yang sudah ada. La
 8. Pengguna yang diizinkan melihat data dapat melihat lampiran, hanya pemilik transaksi/admin dapat menambah atau melepas. Lepas/hapus transaksi tidak menghapus file fisik Drive; admin dapat mengelola folder sendiri. Drive memakai kuota penyimpanan akun Danny. Jika izin dicabut atau token Google kedaluwarsa, hubungkan ulang Drive secara terpisah; transaksi biasa tidak terpengaruh.
 
 Foto diproses dan diverifikasi saat dipilih, sebelum menyimpan formulir. Pratinjau memakai JPEG yang sama dengan data upload. Jika foto gagal dibaca, hapus pilihan tersebut dan pilih ulang; format HEIC/HEIF yang tidak didukung browser perlu dikonversi ke JPG. Tes regresi lokal: `node cloudflare/test-photo-preview-node.mjs` (memerlukan sharp untuk pengujian, bukan untuk aplikasi produksi).
+
+Android: jika Photo Picker menghasilkan file yang tidak dapat dibaca (NotReadableError), gunakan **Pilih dari File Saya** (pemilih dokumen umum tanpa filter MIME), dengan foto yang sudah berada di penyimpanan lokal HP. Pilihan ini tetap melakukan validasi tipe dan ukuran foto sebelum upload.
