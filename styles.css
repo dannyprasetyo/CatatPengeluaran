@@ -96,12 +96,12 @@
 .trend-drill-row .track{margin-right:21px}.trend-drill-row .drill-chevron{font-size:1.2rem}
 
 /* Compact bottom navigation, with an elevated central add button. */
-.centered-nav main{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+.centered-nav main{padding-bottom:calc(97px + env(safe-area-inset-bottom))}
 .nav.nav-centered{grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;padding:0 6px env(safe-area-inset-bottom);overflow:visible;gap:0}
-.nav.nav-centered>button{height:55px;min-height:55px;gap:4px;padding:6px 1px;min-width:0;font-size:clamp(.59rem,2.25vw,.7rem);font-weight:600}
+.nav.nav-centered>button{height:62px;min-height:62px;gap:5px;padding:6px 1px;min-width:0;font-size:clamp(.59rem,2.25vw,.7rem);font-weight:600}
 .nav.nav-centered>button>span{font-size:1.45rem;font-weight:600}
-.nav-add-slot{height:55px;position:relative;min-width:0}
-.nav.nav-centered .nav-add{position:absolute;left:50%;top:-13px;transform:translateX(-50%);width:66px;height:66px;min-height:66px;display:grid;place-items:center;padding:0;border-radius:50%;background:linear-gradient(145deg,#5364f2,#7855d9);color:#fff;box-shadow:0 5px 16px #5554cf55,inset 0 1px 1px #ffffff40;border:2px solid var(--surface);transition:transform .15s ease,filter .15s ease}
+.nav-add-slot{height:62px;position:relative;min-width:0}
+.nav.nav-centered .nav-add{position:absolute;left:50%;top:-10px;transform:translateX(-50%);width:66px;height:66px;min-height:66px;display:grid;place-items:center;padding:0;border-radius:50%;background:linear-gradient(145deg,#5364f2,#7855d9);color:#fff;box-shadow:0 5px 16px #5554cf55,inset 0 1px 1px #ffffff40;border:2px solid var(--surface);transition:transform .15s ease,filter .15s ease}
 .nav.nav-centered .nav-add:hover{filter:brightness(1.06)}
 .nav.nav-centered .nav-add:active{transform:translateX(-50%) scale(.94)}
 .nav.nav-centered .nav-add:focus-visible{outline-offset:3px}
@@ -109,5 +109,5 @@
 .nav-plus::before,.nav-plus::after{content:'';position:absolute;top:50%;left:50%;width:30px;height:3px;border-radius:100px;background:currentColor;transform:translate(-50%,-50%)}
 .nav-plus::after{transform:translate(-50%,-50%) rotate(90deg)}
 :root[data-theme="dark"] .nav.nav-centered .nav-add{background:linear-gradient(145deg,#6964e8,#8a58cb);color:white;box-shadow:0 5px 18px #0007,inset 0 1px 1px #ffffff24;border-color:var(--surface)}
-@media(max-width:340px){.nav.nav-centered .nav-add{width:60px;height:60px;min-height:60px;top:-9px}.nav.nav-centered .nav-add-slot{height:55px}.nav.nav-centered .nav-plus::before,.nav.nav-centered .nav-plus::after{width:27px}}
+@media(max-width:340px){.nav.nav-centered .nav-add{width:60px;height:60px;min-height:60px;top:-6px}.nav.nav-centered .nav-add-slot{height:62px}.nav.nav-centered .nav-plus::before,.nav.nav-centered .nav-plus::after{width:27px}}
 @media(prefers-reduced-motion:reduce){.nav.nav-centered .nav-add{transition:none}}
