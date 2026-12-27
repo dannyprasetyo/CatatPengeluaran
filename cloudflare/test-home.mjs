@@ -60,7 +60,7 @@ const makeNode=(tag='',cls='',text='')=>({tag,className:cls,textContent:text,sty
  setAttribute(k,v){this.attrs[k]=v},focus(){this.focused=true},append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes}});
 const field=id=>{if(!fields.has(id))fields.set(id,makeNode());return fields.get(id)};
 const calls=[];
-const ctx={api:{multiuser:true},userScope:'name:Sissy',$:field,set:(id,v)=>field(id).textContent=v,monthLabel:s=>humanDate(s).split(' ').slice(1).join(' '),
+const ctx={dropdowns:{sync(){}},api:{multiuser:true},userScope:'name:Sissy',$:field,set:(id,v)=>field(id).textContent=v,monthLabel:s=>humanDate(s).split(' ').slice(1).join(' '),
  colors:Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')'),el:makeNode,categoryBadge:name=>makeNode('span','category-badge',name),
  rupiah:n=>'Rp '+n,openCategory:name=>calls.push(name),empty:(id,text)=>field(id).replaceChildren(makeNode('p','empty',text))};
 vm.createContext(ctx);vm.runInContext(chartSource+filterSource,ctx);

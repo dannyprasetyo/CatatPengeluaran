@@ -1,0 +1,69 @@
+// Exercise the real picker controller against minimal DOM doubles; no live data.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createDropdowns,visibleOptions} from './dropdowns.js';
+const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+const selectIds=[...html.matchAll(/<select id="([^"]+)"/g)].map(m=>m[1]);
+assert.equal(selectIds.length,9);
+class Element {
+ constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.attrs={};this.dataset={};this.handlers={};this.value='';this.disabled=false;this.hidden=false;this.open=false;this.isConnected=true;this.textContent='';this.className='';this.classList={toggle:(name,yes)=>{const s=new Set(this.className.split(' ').filter(Boolean));yes?s.add(name):s.delete(name);this.className=[...s].join(' ')}}}
+ append(...els){for(const e of els){if(e.parent)e.parent.children=e.parent.children.filter(n=>n!==e);e.parent=this;this.children.push(e)}}
+ replaceChildren(...els){this.children=[];this.append(...els)}
+ after(e){e.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this)+1,0,e)}
+ before(e){e.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this),0,e)}
+ setAttribute(k,v){this.attrs[k]=String(v)} removeAttribute(k){delete this.attrs[k]}
+ addEventListener(t,fn){(this.handlers[t]??=[]).push(fn)}
+ dispatchEvent(ev){for(const fn of this.handlers[ev.type]||[])fn(ev)}
+ focus(){focused=this}scrollIntoView(){}
+ get options(){return this.children.filter(n=>n.tag==='option')}
+ get text(){return this.textContent}get label(){return this.textContent}
+ get selected(){return this.parent?.value===this.value}
+ closest(selector){if(selector==='optgroup[disabled]')return null;return this.hidden||this.tag==='dialog'&&!this.open?this:this.parent?.closest(selector)||null}
+ querySelector(selector){const all=flatten(this);if(selector==='button')return all.find(n=>n.tag==='button');if(selector==='[aria-pressed="true"]')return all.find(n=>n.attrs['aria-pressed']==='true');return null}
+ getBoundingClientRect(){return {left:0,right:500,top:300,bottom:800}}
+}
+class Dialog extends Element{showModal(){this.open=true}close(){this.open=false}}
+let focused=null;
+const flatten=e=>[e,...e.children.flatMap(flatten)];
+const body=new Element('body'),editor=new Dialog('dialog','editor');
+body.append(editor);
+let calls=0;
+const defs={
+ period:[['month','Bulan ini'],['year','Tahun ini']],monthChoice:[['01','Januari'],['05','Mei']],historyMonthChoice:[['01','Januari'],['05','Mei']],historyYearChoice:[['2026','2026'],['2025','2025']],
+ dashUser:[['','Semua data'],['self','Data saya'],['name:Sissy','Sissy']],historyUser:[['','Semua data'],['name:Sissy','Sissy']],insightUser:[['','Semua data'],['self','Data saya']],
+ historyCat:[['','Semua kategori'],['Parkir','🅿️ Parkir']],category:[['','Pilih kategori',true],['Kantor','🏢 Kantor'],['Parkir','🅿️ Parkir'],['Lama','Kategori lama',true]]
+};
+function option([value,label,disabled=false]){const o=new Element('option');o.value=value;o.textContent=label;o.disabled=disabled;return o}
+for(const id of selectIds){
+ const select=new Element('select',id),label=new Element('label');select.labels=[label];select.append(...defs[id].map(option));select.value=defs[id][0][0];label.append(select);
+ (id==='category'?editor:body).append(label);
+ select.addEventListener('change',()=>calls++);
+}
+const account=new Element('input','account'),accountOptions=new Element('datalist','accountOptions');
+account.attrs.list='accountOptions';accountOptions.append(option(['BCA','BCA']),option(['Tunai','Tunai']));editor.append(account,accountOptions);
+globalThis.HTMLDialogElement=Dialog;globalThis.MutationObserver=class{observe(){}};
+globalThis.document={body,createElement:t=>t==='dialog'?new Dialog(t):new Element(t),querySelectorAll:q=>q==='select'?flatten(body).filter(e=>e.tag==='select'):[],getElementById:id=>flatten(body).find(e=>e.id===id)};
+const byId=id=>document.getElementById(id);
+const dropdowns=createDropdowns(),sheet=byId('choiceSheet'),search=sheet.children[2],list=sheet.children[3];
+for(const id of selectIds){assert.equal(byId(id).hidden,true);assert.ok(byId(id+'ChoiceTrigger'));assert.equal(byId(id).labels[0].htmlFor,id+'ChoiceTrigger')}
+const choose=id=>byId(id+'ChoiceTrigger').onclick();
+const pick=value=>list.children.find(x=>x.dataset.value===value).onclick();
+choose('historyMonthChoice');assert.equal(sheet.open,true);assert.equal(search.hidden,true);assert.equal(list.className.includes('choice-grid'),true);
+pick('05');assert.equal(byId('historyMonthChoice').value,'05');assert.equal(calls,1);assert.equal(sheet.open,false);assert.equal(byId('historyMonthChoiceChoiceTrigger').children[0].textContent,'Mei');
+byId('historyMonthChoice').value='01';dropdowns.sync();assert.equal(byId('historyMonthChoiceChoiceTrigger').children[0].textContent,'Januari');
+choose('historyYearChoice');pick('2025');assert.equal(byId('historyYearChoice').value,'2025');
+choose('dashUser');pick('name:Sissy');assert.equal(byId('dashUser').value,'name:Sissy');
+choose('historyCat');pick('');assert.equal(byId('historyCat').value,'');
+choose('period');sheet.dispatchEvent(new Event('cancel',{cancelable:true}));assert.equal(sheet.open,false);assert.equal(byId('period').value,'month');
+editor.showModal();
+choose('category');assert.equal(editor.open,true);assert.equal(sheet.open,true);assert.equal(search.hidden,false);assert.equal(list.children.some(e=>e.dataset.value==='Lama'),false);
+search.value='park';search.dispatchEvent(new Event('input'));assert.equal(list.children.length,1);pick('Parkir');assert.equal(byId('category').value,'Parkir');assert.equal(editor.open,true);assert.equal(sheet.open,false);
+byId('category').value='';byId('category').dispatchEvent(new Event('invalid',{cancelable:true}));assert.equal(sheet.open,true);dropdowns.close();
+byId('category').disabled=true;dropdowns.sync();assert.equal(byId('categoryChoiceTrigger').disabled,true);choose('category');assert.equal(sheet.open,false);
+byId('category').disabled=false;byId('category').value='Lama';dropdowns.sync();assert.match(byId('categoryChoiceTrigger').children[0].textContent,/Kategori lama/);
+choose('category');assert.equal(list.children.some(e=>e.dataset.value==='Lama'),false);dropdowns.close();
+assert.equal(account.attrs.list,undefined);choose('account');search.value='tun';search.dispatchEvent(new Event('input'));pick('Tunai');assert.equal(account.value,'Tunai');account.value='Rekening manual';dropdowns.sync();assert.equal(account.value,'Rekening manual');
+accountOptions.replaceChildren();dropdowns.sync();assert.equal(byId('accountChoiceTrigger').disabled,true);
+assert.equal(visibleOptions([{value:'a',label:'A',disabled:true},{value:'b',label:'B',disabled:false}],'b').length,1);
+assert.equal(focused,byId('accountChoiceTrigger'));
+console.log('PASS: all 9 native selects enhanced, initial/changed selection and change events, calendar grid, search, reference-only categories, legacy edit, validation, disable, cancellation, nested editor, optional manual account.');
