@@ -156,7 +156,7 @@ function renderCategoryDetail(){
  if(!list.length)empty('categoryTransactions',isTrend?'Tidak ada transaksi pada periode ini.':'Belum ada transaksi pada kategori dan periode ini.');
  else container.replaceChildren(...list.slice(0,categoryShown).map(t=>{
   const b=el('button','tx drill-tx');b.type='button';
-  const desc=el('span','tx-description');desc.append(el('strong','',t.detail||'Tanpa catatan'),el('small','',[isTrend?t.category:'',humanDate(t.date),t.account].filter(Boolean).join(' · ')));
+  const desc=el('span','tx-description');desc.append(el('strong','',t.detail||'Tanpa catatan'),el('small','',[isTrend?t.category:'',humanDate(t.date),api?.multiuser?t.createdBy:'',t.account].filter(Boolean).join(' · ')));
   const arrow=el('span','drill-chevron','›');arrow.setAttribute('aria-hidden','true');
   b.append(categoryBadge(t.category,'tx-icon category-badge'),desc,el('span','tx-amount','−'+rupiah(t.amount)),arrow);
   b.onclick=()=>openTransactionDetail(t);return b;
