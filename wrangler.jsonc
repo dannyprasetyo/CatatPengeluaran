@@ -5,10 +5,25 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/auth/*", "/api/*"]
+    "run_worker_first": [
+      "/auth/*",
+      "/api/*"
+    ]
   },
   "d1_databases": [
-    {"binding": "DB", "database_name": "catat-sessions"}
+    {
+      "binding": "DB",
+      "database_name": "catat-sessions"
+    }
   ],
-  "observability": {"enabled": false}
+  "observability": {
+    "enabled": false
+  },
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "vars": {
+    "APP_ORIGIN": "https://catat-pengeluaran.setyo-danny95.workers.dev",
+    "GOOGLE_CLIENT_ID": "1035714089741-l8cb7178oeh5ql4n1f90dufo6qrni088.apps.googleusercontent.com"
+  }
 }
