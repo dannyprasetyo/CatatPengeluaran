@@ -6,18 +6,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'"><meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f5f7fc">
 <meta name="description" content="Catat pengeluaran pribadi langsung ke Google Sheets.">
-<title>Catat — Pengeluaran</title>
+<title>CatKeu — Pengeluaran</title>
+<meta name="apple-mobile-web-app-title" content="CatKeu">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icons/icon-192.png">
-<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="icon" href="./icons/catkeu-192.png">
+<link rel="apple-touch-icon" href="./icons/catkeu-192.png">
 <link rel="stylesheet" href="./styles.css">
 
 <script type="module" src="./app.js"></script>
 </head>
 <body class="centered-nav">
-<header class="top"><div class="brand"><span class="logo">C</span><div><strong>Catat.</strong><small>Keuangan pribadi</small></div></div><button id="sync" class="icon-btn" aria-label="Muat ulang data" title="Muat ulang data">↻</button></header>
+<header class="top"><div class="brand"><img class="logo" src="./icons/catkeu-192.png" alt="" width="42" height="42"><div><strong>CatKeu</strong><small>Keuangan pribadi</small></div></div><button id="sync" class="icon-btn" aria-label="Muat ulang data" title="Muat ulang data">↻</button></header>
 <main>
-<section id="connection" class="panel connect"><div class="connect-symbol">↗</div><h1>Masuk ke Catat</h1><p>Hubungkan akun Google pemilik. Sesi disimpan secara aman dan diperbarui secara otomatis.</p><form id="setup"><button id="connectGoogle" class="primary" type="submit">Masuk dengan Google</button><button id="retryConnection" class="secondary" type="button" hidden>Coba muat ulang sesi</button></form><p class="micro">Akses hanya untuk akun pemilik. Data tetap tersimpan di Google Sheets.</p></section>
+<section id="connection" class="panel connect"><img class="connect-symbol" src="./icons/catkeu-192.png" alt="" width="42" height="42"><h1>Masuk ke CatKeu</h1><p>Hubungkan akun Google pemilik. Sesi disimpan secara aman dan diperbarui secara otomatis.</p><form id="setup"><button id="connectGoogle" class="primary" type="submit">Masuk dengan Google</button><button id="retryConnection" class="secondary" type="button" hidden>Coba muat ulang sesi</button></form><p class="micro">Akses hanya untuk akun pemilik. Data tetap tersimpan di Google Sheets.</p></section>
 <div id="workspace" hidden>
 <section id="dashboard" class="page">
 <div class="heading"><div><p class="eyebrow">Ringkasan</p><h1>Pengeluaran</h1></div><span id="status" class="status">Terhubung</span></div>

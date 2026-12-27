@@ -111,3 +111,8 @@
 :root[data-theme="dark"] .nav.nav-centered .nav-add{background:linear-gradient(145deg,#6964e8,#8a58cb);color:white;box-shadow:0 5px 18px #0007,inset 0 1px 1px #ffffff24;border-color:var(--surface)}
 @media(max-width:340px){.nav.nav-centered .nav-add{width:60px;height:60px;min-height:60px;top:-6px}.nav.nav-centered .nav-add-slot{height:62px}.nav.nav-centered .nav-plus::before,.nav.nav-centered .nav-plus::after{width:27px}}
 @media(prefers-reduced-motion:reduce){.nav.nav-centered .nav-add{transition:none}}
+
+/* CatKeu brand artwork, consistent in light and dark mode. */
+img.logo,img.connect-symbol{display:block;object-fit:cover;flex-shrink:0;background:#006b72;}
+img.logo{box-shadow:0 5px 16px #087f7b26;}
+img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
