@@ -1,3 +1,4 @@
+import {isCategoryIcon} from '../category-icons.js';
 import {owner,enabled,initMembers,findMember,members,serviceToken} from './members.mjs';
 import {Sheets} from '../sheets.js';
 import {dateFrom,rowValues} from '../model.js';
@@ -90,19 +91,33 @@ async function readCategories(env){
  const names=JSON.parse(row.names);if(!Array.isArray(names)||!names.every(n=>typeof n==='string'))bad(503,'Referensi kategori tidak valid.');
  return {names,stored:row.names};
 }
+async function readCategoryIcons(env){
+ await env.DB.prepare('CREATE TABLE IF NOT EXISTS category_icons (name TEXT PRIMARY KEY COLLATE NOCASE, icon TEXT NOT NULL)').run();
+ const {results}=await env.DB.prepare('SELECT name, icon FROM category_icons ORDER BY name').all();
+ return results.filter(r=>typeof r.name==='string'&&isCategoryIcon(r.icon));
+}
 function categoryName(value){if(typeof value!=='string')bad(400,'Nama kategori tidak valid.');const name=value.trim();if(!name||name.length>100||/[\u0000-\u001f\u007f]/.test(name))bad(400,'Nama kategori tidak valid.');return name}
 async function categories(req,env){
  const auth=await session(req,env);if(req.method!=='GET'&&auth.user.role!=='admin')bad(403,'Hanya admin dapat mengubah kategori.');
  const {names,stored}=await readCategories(env);
- if(req.method==='GET')return json({categories:names});
+ if(req.method==='GET')return json({categories:names,categoryIcons:await readCategoryIcons(env)});
  const data=await body(req),name=categoryName(data?.name),index=names.findIndex(n=>n.toLowerCase()===name.toLowerCase());
  let next;
+ if(req.method==='POST'&&data.icon!==undefined&&!isCategoryIcon(data.icon))bad(400,'Pilih ikon dari daftar yang tersedia.');
  if(req.method==='POST'){if(index>=0)bad(409,'Kategori sudah tersedia.');if(names.length>=250)bad(400,'Maksimal 250 kategori.');next=[...names,name]}
  else {if(index<0)bad(409,'Kategori sudah tidak tersedia.');next=names.filter((_,i)=>i!==index)}
  next.sort((a,b)=>a.localeCompare(b,'id'));
- const result=await env.DB.prepare('UPDATE category_reference SET names=? WHERE id=1 AND names=?').bind(JSON.stringify(next),stored).run();
+ const update=env.DB.prepare('UPDATE category_reference SET names=? WHERE id=1 AND names=?').bind(JSON.stringify(next),stored);
+ // Store names in the original format and icon overrides in a separate table.
+ // A deleted category keeps its historic icon for existing transactions.
+ let result;
+ if(req.method==='POST'&&data.icon!==undefined){
+  await readCategoryIcons(env);
+  const [changed]=await env.DB.batch([update,env.DB.prepare('INSERT INTO category_icons (name,icon) SELECT ?,? WHERE EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?) ON CONFLICT(name) DO UPDATE SET icon=excluded.icon').bind(name,data.icon,JSON.stringify(next))]);
+  result=changed;
+ }else result=await update.run();
  if(result.meta?.changes!==1)bad(409,'Referensi berubah. Sinkronkan dan coba kembali.');
- return json({categories:next});
+ return json({categories:next,categoryIcons:await readCategoryIcons(env)});
 }
 async function checkCategory(env,values,target=null){
  const {names}=await readCategories(env);
@@ -124,7 +139,7 @@ async function transactions(req,env){
  const sheets=new Sheets(env.SPREADSHEET_ID,token);if(auth.multi)sheets.useCreators();
  const targetFor=data=>{const t=validatedTarget(data?.target,auth.multi?7:6);if(auth.user.role!=='admin'&&t.raw[6]!==auth.user.name)bad(403,'Anda hanya dapat mengubah transaksi sendiri.');return t;};
  try{
- if(req.method==='GET'){const rows=await sheets.read();const {names}=await readCategories(env);return json({rows,categories:names,me:{name:auth.user.name,role:auth.user.role},multiuser:auth.multi,canActivate:!!env.GOOGLE_SERVICE_ACCOUNT_JSON&&!auth.multi,users:auth.multi?(await members(env)).map(u=>({name:u.name,active:u.active})):[],meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
+ if(req.method==='GET'){const rows=await sheets.read();const {names}=await readCategories(env);return json({rows,categories:names,categoryIcons:await readCategoryIcons(env),me:{name:auth.user.name,role:auth.user.role},multiuser:auth.multi,canActivate:!!env.GOOGLE_SERVICE_ACCOUNT_JSON&&!auth.multi,users:auth.multi?(await members(env)).map(u=>({name:u.name,active:u.active})):[],meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
  const data=await body(req);
  if(req.method==='POST'){const v=await checkCategory(env,validatedValues(data?.values));await sheets.add(auth.multi?[...v,auth.user.name]:v);}
  else if(req.method==='PATCH'){const target=targetFor(data);await sheets.edit(target,await checkCategory(env,validatedValues(data?.values),target))}

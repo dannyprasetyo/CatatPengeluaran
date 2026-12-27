@@ -3,9 +3,10 @@ import worker from './worker.mjs';
 import {serial} from '../model.js';
 
 const origin='https://catat-test.workers.dev', rows=new Map();let refreshCount=0,writeCount=0,owner='owner@example.test';
-let storedCategories=null;
+let storedCategories=null;const storedIcons=new Map();
 class DB{
- prepare(sql){const make=(args=[])=>({bind:(...a)=>make(a),first:async()=>sql.startsWith('SELECT names FROM category_reference')?(storedCategories===null?null:{names:storedCategories}):rows.get(args[0])||null,run:async()=>{
+ prepare(sql){const make=(args=[])=>({bind:(...a)=>make(a),first:async()=>sql.startsWith('SELECT names FROM category_reference')?(storedCategories===null?null:{names:storedCategories}):rows.get(args[0])||null,all:async()=>({results:[...storedIcons].map(([name,icon])=>({name,icon}))}),run:async()=>{
+  if(sql.startsWith('INSERT INTO category_icons')){if(storedCategories===args[2])storedIcons.set(args[0],args[1]);return {meta:{changes:1}}}
   if(sql.startsWith('INSERT OR IGNORE INTO category_reference')){if(storedCategories===null)storedCategories=args[0];return {success:true}}
   if(sql.startsWith('UPDATE category_reference')){if(storedCategories!==args[1])return {meta:{changes:0}};storedCategories=args[0];return {meta:{changes:1}}}
   if(sql.startsWith('INSERT INTO sessions')){const [id,refresh_token,access_token,token_expires,expires_at]=args;rows.set(id,{id,refresh_token,access_token,token_expires,expires_at})}

@@ -472,3 +472,14 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 #memberList .secondary{width:auto;min-width:100px;font-size:.78rem;flex-shrink:0;padding:10px}
 #refreshMembers{margin-top:12px}
 #dashUserField,#insightUserField,#historyUserField{margin-bottom:10px}
+
+/* Icon picker shares the active theme and dark-mode tokens. */
+.category-form{display:grid;gap:12px}
+.category-icon-picker{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--control);color:var(--text);text-align:left}
+.category-icon-copy{display:grid;flex:1;gap:3px;min-width:0}
+.category-icon-copy strong{font-size:.88rem;font-weight:650}
+.category-icon-arrow{color:var(--accent);font-size:1.35rem;transition:transform .2s}
+.category-icon-picker[aria-expanded="true"] .category-icon-arrow{transform:rotate(180deg)}
+.category-icon-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(43px,1fr));gap:7px;max-height:265px;overflow:auto;padding:5px 3px;scrollbar-width:thin;overscroll-behavior:contain}
+.category-icon-option{min-height:44px;display:grid;place-items:center;background:var(--control);color:var(--text);border:1px solid var(--line);border-radius:11px;font-size:1.35rem;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+.category-icon-option[aria-pressed="true"]{border:2px solid var(--accent);background:var(--soft);box-shadow:0 0 0 1px var(--accent)}

@@ -51,6 +51,16 @@ assert.equal((await call('/api/transactions','POST',b.cookie,{values:vals,create
 assert.equal((await call('/api/transactions','DELETE',b.cookie,{target:{row:11,raw:[...rows[0]]}})).status,403);
 assert.equal((await call('/api/transactions','PATCH',b.cookie,{target:{row:11,raw:[...rows[0].slice(0,6),'Ayu']},values:vals})).status,409);
 assert.equal((await call('/api/transactions','PATCH',b.cookie,{target:{row:12,raw:[...rows[1]]},values:[...vals.slice(0,2),'Edited',...vals.slice(3)]})).status,200);assert.equal(rows[1][6],'Ayu');
+const oldCategories=(await (await call('/api/categories','GET',a.cookie)).json()).categories;
+const created=await call('/api/categories','POST',a.cookie,{name:'Belanja Bulanan',icon:'🛍️'});assert.equal(created.status,200);
+const categoryData=await created.json();assert.deepEqual(categoryData.categoryIcons,[{name:'Belanja Bulanan',icon:'🛍️'}]);assert.equal(categoryData.categories.length,oldCategories.length+1);
+assert.deepEqual((await (await call('/api/categories','GET',b.cookie)).json()).categoryIcons,categoryData.categoryIcons);
+assert.deepEqual((await (await call('/api/transactions','GET',b.cookie)).json()).categoryIcons,categoryData.categoryIcons);
+assert.equal((await call('/api/categories','POST',a.cookie,{name:'Invalid icon',icon:'<script>'})).status,400);
+assert.equal((await call('/api/categories','POST',a.cookie,{name:'BELANJA BULANAN',icon:'💰'})).status,409);
+assert.equal((await call('/api/categories','POST',b.cookie,{name:'Forbidden',icon:'💰'})).status,403);
+const removed=await call('/api/categories','DELETE',a.cookie,{name:'Belanja Bulanan'});assert.equal(removed.status,200);const remaining=await removed.json();assert.deepEqual(remaining.categories,oldCategories);assert.deepEqual(remaining.categoryIcons,categoryData.categoryIcons);
+console.log('PASS: shared category icon persistence, member reads, validated icons, admin-only changes, historic icons retained.');
 assert.equal((await call('/api/categories','POST',b.cookie,{name:'Forbidden'})).status,403);
 assert.equal((await call('/api/users','GET',b.cookie)).status,403);
 assert.equal((await call('/api/users','PATCH',a.cookie,{email:member,active:false})).status,200);
