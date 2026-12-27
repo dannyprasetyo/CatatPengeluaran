@@ -586,3 +586,5 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .attached-photo-link{display:flex;align-items:center;gap:10px;color:var(--accent);text-decoration:none;font-size:.86rem;min-width:0}
 .attached-photo-link img{display:block;object-fit:cover;width:68px;height:68px;border-radius:12px;background:var(--control);border:1px solid var(--line)}
 #detailAttachmentList{min-width:0}
+
+.draft-photo-state{display:grid;place-items:center;height:100%;padding:12px 6px;font-size:.72rem;text-align:center;color:var(--muted);overflow-wrap:anywhere}.photo-error{color:var(--danger,#b64d54);font-weight:600}

@@ -6,25 +6,66 @@ async function jsonRequest(path,options={}){
  const r=await fetch(path,{cache:'no-store',credentials:'same-origin',...options});
  const data=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(data.error||'Lampiran belum dapat diproses.'),{status:r.status});return data
 }
+// Materialise Android content-provider files before the picker input is reset.
+const MAX_INPUT=25*1024*1024,MAX_OUTPUT=2*1024*1024;
+const readFile=(blob,method)=>new Promise((resolve,reject)=>{
+ const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(new Error('Foto tidak dapat dibaca. Pilih ulang foto dari galeri.'));reader[method](blob)
+});
+function rasterType(bytes,declared){
+ const b=new Uint8Array(bytes),ascii=(offset,len)=>String.fromCharCode(...b.subarray(offset,offset+len));
+ if(b[0]===255&&b[1]===216)return 'image/jpeg';
+ if(b[0]===137&&ascii(1,3)==='PNG')return 'image/png';
+ if(ascii(0,3)==='GIF')return 'image/gif';
+ if(ascii(0,4)==='RIFF'&&ascii(8,4)==='WEBP')return 'image/webp';
+ if(ascii(0,2)==='BM')return 'image/bmp';
+ if(ascii(4,4)==='ftyp'){
+  const brand=ascii(8,4);if(['avif','avis'].includes(brand))return 'image/avif';
+  if(['heic','heix','hevc','hevx','mif1','msf1'].includes(brand))return 'image/heic'
+ }
+ if(/^image\/(jpeg|jpg|png|gif|webp|bmp|x-ms-bmp|avif|heic|heif|tiff)$/i.test(declared||''))return declared;
+ throw new Error('Format foto tidak dikenali. Gunakan JPG, PNG, atau WebP.')
+}
+function loadImage(src){
+ return new Promise((resolve,reject)=>{
+  const image=new Image();let timer;
+  const done=(ok)=>{clearTimeout(timer);image.onload=image.onerror=null;ok?resolve(image):reject(new Error('Foto tidak dapat dibuka.'))};
+  image.onload=()=>done(!!image.naturalWidth&&!!image.naturalHeight);image.onerror=()=>done(false);
+  timer=setTimeout(()=>done(false),15000);image.src=src;
+ })
+}
+async function decodePhoto(blob){
+ // A data URL avoids the Android temporary file/blob URL lifetime and decode() quirks.
+ try{return await loadImage(await readFile(blob,'readAsDataURL'))}catch{}
+ if(typeof createImageBitmap==='function')try{return await createImageBitmap(blob)}catch{}
+ const url=URL.createObjectURL(blob);
+ try{return await loadImage(url)}catch{
+  throw new Error('Format foto tidak bisa dibuka di perangkat ini. Coba foto JPG, PNG, atau WebP; untuk HEIC/HEIF, konversi ke JPG dahulu.')
+ }finally{URL.revokeObjectURL(url)}
+}
 export async function compressPhoto(file){
- const url=URL.createObjectURL(file);
+ if(!file||!file.size||file.size>MAX_INPUT)throw new Error('Pilih foto yang tidak kosong dengan ukuran maksimal 25 MB.');
+ let bytes;
+ try{bytes=await file.arrayBuffer()}catch{bytes=await readFile(file,'readAsArrayBuffer')}
+ if(!bytes.byteLength)throw new Error('Foto kosong atau tidak dapat dibaca. Pilih ulang foto.');
+ const src=new Blob([bytes],{type:rasterType(bytes,file.type)}),img=await decodePhoto(src);
  try{
-  const img=new Image();img.src=url;await img.decode();
-  const ratio=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');
-  c.width=Math.max(1,Math.round(img.naturalWidth*ratio));c.height=Math.max(1,Math.round(img.naturalHeight*ratio));
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+  if(!w||!h)throw new Error('Ukuran foto tidak valid.');
+  const ratio=Math.min(1,1600/Math.max(w,h)),c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(w*ratio));c.height=Math.max(1,Math.round(h*ratio));
   const ctx=c.getContext('2d',{alpha:false});if(!ctx)throw new Error('Kompresi foto tidak tersedia.');
   ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
   for(const quality of [.8,.65,.5]){
    const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',quality));
-   if(blob&&blob.size<=2*1024*1024)return blob
+   if(blob?.type==='image/jpeg'&&blob.size>0&&blob.size<=MAX_OUTPUT)return blob
   }
   throw new Error('Foto terlalu besar setelah dikompresi.');
- }finally{URL.revokeObjectURL(url)}
+ }finally{img.close?.()}
 }
 export function createAttachmentUI(getApi,toast,canEdit){
  let ready=false,selected=[],queue=[],running=false,failed=false,discarding=false,generation=0,detailTx=null,detailVersion=0,editorVersion=0,existing=0;
  const pending=()=>queue.length>0||running;
- function clearSelected(){for(const f of selected)URL.revokeObjectURL(f.url);selected=[];$('draftPhotos').replaceChildren();}
+ function clearSelected(){selected=[];$('draftPhotos').replaceChildren();}
  function reset(){generation++;detailVersion++;editorVersion++;ready=false;clearSelected();queue=[];failed=false;detailTx=null;renderNotice();$('editorAttachments').hidden=true;$('detailAttachments').hidden=true}
  function renderNotice(){
   $('attachmentNotice').hidden=!queue.length&&!running;
@@ -46,10 +87,15 @@ export function createAttachmentUI(getApi,toast,canEdit){
  }
  function renderDraft(){
   $('draftPhotos').replaceChildren(...selected.map(f=>{
-   const box=node('div','draft-photo'),img=node('img');img.src=f.url;img.alt='Pratinjau foto';const remove=node('button','draft-photo-remove','×');remove.type='button';remove.setAttribute('aria-label','Hapus foto pilihan');remove.onclick=()=>{URL.revokeObjectURL(f.url);selected=selected.filter(x=>x!==f);renderDraft()};box.append(img,remove);return box
+   const box=node('div','draft-photo');
+   if(f.preview){const img=node('img');img.src=f.preview;img.alt='Pratinjau foto';box.append(img)}
+   else{const status=node('span','draft-photo-state',f.error?'Foto gagal dibuka':'Menyiapkan foto…');status.title=f.error||'';box.append(status)}
+   const remove=node('button','draft-photo-remove','×');remove.type='button';remove.setAttribute('aria-label','Hapus foto pilihan');remove.onclick=()=>{selected=selected.filter(x=>x!==f);renderDraft()};box.append(remove);return box
   }));
-  $('editorPhotoStatus').textContent=(existing?existing+' foto sudah tersimpan. ':'')+'Maksimal 3 foto. Foto diunggah setelah transaksi tersimpan.';
-  $('takePhoto').disabled=$('choosePhoto').disabled=selected.length+existing>=3;
+  const problem=selected.find(f=>f.error),loading=selected.some(f=>!f.blob&&!f.error);
+  $('editorPhotoStatus').textContent=problem?problem.error+' Hapus foto yang gagal, lalu pilih ulang.':loading?'Menyiapkan pratinjau foto…':(existing?existing+' foto sudah tersimpan. ':'')+(selected.length?selected.length+' foto siap diunggah. ':'')+'Maksimal 3 foto. Foto diunggah setelah transaksi tersimpan.';
+  $('editorPhotoStatus').classList.toggle('photo-error',!!problem);
+  $('takePhoto').disabled=$('choosePhoto').disabled=loading||selected.length+existing>=3;
  }
  function prepareEditor(t){
   clearSelected();existing=0;const version=++editorVersion;
@@ -58,18 +104,46 @@ export function createAttachmentUI(getApi,toast,canEdit){
   renderDraft();
   if(t?.id)jsonRequest(endpoint(t.id)).then(d=>{if(version!==editorVersion)return;existing=d.attachments.length;renderDraft()}).catch(()=>{})
  }
- function chooseFiles(files){
+ async function chooseFiles(files){
   if(!ready)return;
+  const version=editorVersion,jobs=[];
   for(const file of files){
    if(selected.length+existing>=3){toast('Maksimal 3 foto per transaksi.',true);break}
-   if(!file.type.startsWith('image/')||file.size>25*1024*1024){toast('Pilih foto dengan ukuran maksimal 25 MB.',true);continue}
-   selected.push({id:crypto.randomUUID(),file,url:URL.createObjectURL(file)})
-  }renderDraft()
+   if(!file.size||file.size>MAX_INPUT){toast('Pilih foto yang tidak kosong dengan ukuran maksimal 25 MB.',true);continue}
+   const item={id:crypto.randomUUID(),blob:null,preview:null,error:null};
+   selected.push(item);
+   // Begin copying each provider File while its input is still intact.
+   jobs.push((async()=>{
+    try{
+     const blob=await compressPhoto(file),preview=await readFile(blob,'readAsDataURL');
+     // Verify the actual preview can load before allowing this photo to be saved.
+     await loadImage(preview);
+     if(version!==editorVersion||!selected.includes(item))return;
+     item.preview=preview;item.blob=blob
+    }catch(e){
+     if(version!==editorVersion||!selected.includes(item))return;
+     item.error=e.message||'Foto tidak dapat dibaca. Pilih ulang foto.';
+    }
+    if(version===editorVersion&&selected.includes(item))renderDraft()
+   })())
+  }
+  renderDraft();await Promise.allSettled(jobs)
  }
  $('takePhoto').onclick=()=>$('cameraPhoto').click();$('choosePhoto').onclick=()=>$('galleryPhoto').click();
- for(const id of ['cameraPhoto','galleryPhoto'])$(id).onchange=()=>{chooseFiles($(id).files||[]);$(id).value=''};
+ for(const id of ['cameraPhoto','galleryPhoto'])$(id).onchange=async()=>{
+  const input=$(id);
+  // Never clear the input until all selected files have been copied/decoded.
+  try{await chooseFiles(Array.from(input.files||[]))}finally{input.value=''}
+ };
+ function canSubmit(){
+  if(selected.some(f=>f.error)){toast('Ada foto yang gagal dibuka. Hapus foto tersebut atau pilih ulang.',true);return false}
+  if(selected.some(f=>!f.blob)){toast('Tunggu sebentar sampai pratinjau foto muncul.',true);return false}
+  if(selected.length&&!ready){toast('Koneksi lampiran belum siap. Periksa Pengaturan.',true);return false}
+  if(selected.length+existing>3){toast('Maksimal 3 foto per transaksi. Kurangi foto pilihan.',true);return false}
+  return true
+ }
  $('connectDrive').onclick=()=>location.assign('/auth/drive/login');$('chooseDriveFolder').onclick=()=>location.assign('/auth/drive/picker');
- const capture=()=>ready?selected.map(({id,file})=>({id,file})):[];
+ const capture=()=>ready?selected.filter(f=>f.blob).map(({id,blob})=>({id,blob})):[];
  function enqueue(tx,files,api){
   if(!files?.length)return;
   clearSelected();
@@ -82,7 +156,7 @@ export function createAttachmentUI(getApi,toast,canEdit){
    while(queue.length&&generation===version){
     const item=queue[0];if(getApi()!==item.api)break;
     try{
-     item.blob||=await compressPhoto(item.file);
+     if(!item.blob)throw new Error('Foto belum siap. Pilih ulang foto dari detail transaksi.');
      if(generation!==version||getApi()!==item.api)return;
      await jsonRequest(endpoint(item.tx,item.id),{method:'POST',headers:{'content-type':'image/jpeg'},body:item.blob});
      if(generation!==version)return;
@@ -115,5 +189,5 @@ export function createAttachmentUI(getApi,toast,canEdit){
   }catch(e){if(version===detailVersion)container.replaceChildren(node('p','micro',e.message))}
  }
  $('transactionDetail').addEventListener('close',()=>{detailTx=null;detailVersion++});
- return {refreshStatus,reset,prepareEditor,capture,enqueue,showDetail,pending}
+ return {refreshStatus,reset,prepareEditor,canSubmit,capture,enqueue,showDetail,pending}
 }
