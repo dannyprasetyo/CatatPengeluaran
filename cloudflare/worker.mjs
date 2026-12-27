@@ -67,6 +67,33 @@ async function session(req,env){
 }
 async function logout(req,env){const sid=getCookie(req,COOKIE);if(/^[A-Za-z0-9_-]{43}$/.test(sid))await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(await digest(sid)).run();return json({ok:true},200,{'set-cookie':cookie(COOKIE,'',0)})}
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))bad(415,'Format permintaan tidak valid.');const text=await req.text();if(text.length>32768)bad(413,'Data terlalu besar.');try{return JSON.parse(text)}catch{bad(400,'Permintaan tidak valid.')}}
+const INITIAL_CATEGORIES=["Belanja Dapur","Elektronik & Gadget","Hiburan & Game","Hunian & Tagihan","Kantor","Kebutuhan Rumah Tangga","Kesehatan","Makan Utama","Makanan Ringan","Pakaian & Aksesori","Parkir","Pendidikan & Administrasi","Perawatan Diri","Perawatan Kendaraan","Perjalanan & Mudik","Pulsa & Internet","Transportasi"];
+async function readCategories(env){
+ await env.DB.prepare('CREATE TABLE IF NOT EXISTS category_reference (id INTEGER PRIMARY KEY CHECK (id=1), names TEXT NOT NULL)').run();
+ await env.DB.prepare('INSERT OR IGNORE INTO category_reference (id,names) VALUES (1,?)').bind(JSON.stringify(INITIAL_CATEGORIES)).run();
+ const row=await env.DB.prepare('SELECT names FROM category_reference WHERE id=1').first();
+ const names=JSON.parse(row.names);if(!Array.isArray(names)||!names.every(n=>typeof n==='string'))bad(503,'Referensi kategori tidak valid.');
+ return {names,stored:row.names};
+}
+function categoryName(value){if(typeof value!=='string')bad(400,'Nama kategori tidak valid.');const name=value.trim();if(!name||name.length>100||/[\u0000-\u001f\u007f]/.test(name))bad(400,'Nama kategori tidak valid.');return name}
+async function categories(req,env){
+ await session(req,env);
+ const {names,stored}=await readCategories(env);
+ if(req.method==='GET')return json({categories:names});
+ const data=await body(req),name=categoryName(data?.name),index=names.findIndex(n=>n.toLowerCase()===name.toLowerCase());
+ let next;
+ if(req.method==='POST'){if(index>=0)bad(409,'Kategori sudah tersedia.');if(names.length>=250)bad(400,'Maksimal 250 kategori.');next=[...names,name]}
+ else {if(index<0)bad(409,'Kategori sudah tidak tersedia.');next=names.filter((_,i)=>i!==index)}
+ next.sort((a,b)=>a.localeCompare(b,'id'));
+ const result=await env.DB.prepare('UPDATE category_reference SET names=? WHERE id=1 AND names=?').bind(JSON.stringify(next),stored).run();
+ if(result.meta?.changes!==1)bad(409,'Referensi berubah. Sinkronkan dan coba kembali.');
+ return json({categories:next});
+}
+async function checkCategory(env,values,target=null){
+ const {names}=await readCategories(env);
+ if(!names.includes(values[1])&&!(target&&target.raw[1]===values[1]))bad(400,'Pilih kategori dari Referensi Data.');
+ return values;
+}
 function validatedValues(values){
  if(!Array.isArray(values)||values.length!==6||typeof values[0]!=='number'||typeof values[1]!=='string'||typeof values[2]!=='string'||typeof values[3]!=='number'||typeof values[4]!=='string')bad(400,'Format transaksi tidak valid.');
  try{return rowValues({date:dateFrom(values[0]),category:values[1],detail:values[2],amount:values[3],account:values[4]})}catch(e){bad(400,e.message)}
@@ -75,10 +102,10 @@ function validatedTarget(target){if(!target||!Number.isSafeInteger(target.row)||
 async function transactions(req,env){
  const auth=await session(req,env),sheets=new Sheets(env.SPREADSHEET_ID,auth.token);
  try{
- if(req.method==='GET'){const rows=await sheets.read();return json({rows,meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
+ if(req.method==='GET'){const rows=await sheets.read();const {names}=await readCategories(env);return json({rows,categories:names,meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
  const data=await body(req);
- if(req.method==='POST')await sheets.add(validatedValues(data?.values));
- else if(req.method==='PATCH')await sheets.edit(validatedTarget(data?.target),validatedValues(data?.values));
+ if(req.method==='POST')await sheets.add(await checkCategory(env,validatedValues(data?.values)));
+ else if(req.method==='PATCH'){const target=validatedTarget(data?.target);await sheets.edit(target,await checkCategory(env,validatedValues(data?.values),target))}
  else if(req.method==='DELETE')await sheets.remove(validatedTarget(data?.target));
  else bad(405,'Metode tidak didukung.');
  return json({ok:true});
@@ -94,6 +121,7 @@ export default {async fetch(req,env){
   if(path==='/auth/login'&&req.method==='GET')return await login(req,env,origin);
   if(path==='/auth/callback'&&req.method==='GET')return await callback(req,env,origin,url);
   if(path==='/auth/logout'&&req.method==='POST')return await logout(req,env);
+  if(path==='/api/categories'&&['GET','POST','DELETE'].includes(req.method))return await categories(req,env);
   if(path==='/api/transactions'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await transactions(req,env);
   return json({error:'Rute tidak ditemukan.'},404);
  }catch(e){const status=e instanceof HttpError?e.status:503;return json({error:e instanceof HttpError?e.message:'Layanan sementara tidak tersedia.'},status,status===401?{'set-cookie':cookie(COOKIE,'',0)}:{})}
