@@ -20,12 +20,13 @@ window.addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(e.newValue
 
 let api=null, authPending=false, historyMonthKey='', historySelection='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false, needsSync=false;
 let referenceCats=[];
+let activeCategory=null, categoryRange=null, categoryShown=40, activeDetail=null, homeScroll=0;
 function toast(msg,error=false){clearTimeout(timer);const box=$('toast');box.textContent=msg;box.className=error?'error':'';box.hidden=false;if($('editor').open){$('formFeedback').textContent=msg;$('formFeedback').hidden=false;$('formFeedback').style.color=error?'var(--feedback-error)':'var(--feedback-success)'}timer=setTimeout(()=>box.hidden=true,6500)}
 function busy(value,label='Memuat…'){working=value;$('busy').hidden=!value;set('busyText',label);if($('editor').open&&value){$('formFeedback').textContent=label;$('formFeedback').hidden=false;$('formFeedback').style.color='var(--accent)'}['sync','save','delete','add','disconnect','closeEditor','connectGoogle','retryConnection','addCategory','newCategory'].forEach(id=>$(id).disabled=value)}
 function connected(v){$('connection').hidden=v;$('workspace').hidden=!v;$('nav').hidden=!v;$('add').hidden=!v;$('sync').hidden=!v}
 connected(false);
 function fail(err){if(err.status===401){clearWorkspace();toast('Sesi Google telah berakhir. Masuk kembali.',true)}else toast(err.message||'Terjadi kesalahan.',true)}
-function clearWorkspace(){api=null;referenceCats=[];items=[];skipped=0;edit=null;connected(false);if($('editor').open)$('editor').close();$('amount').value='';$('detail').value='';$('category').value='';$('account').value='';['latest','historyList','categoriesChart','trend','comparisonBars','categoryList','quickCats','accountOptions'].forEach(id=>$(id).replaceChildren());set('total','Rp 0');set('topCat','—');set('topAmount','Rp 0');set('dailyAvg','Rp 0');set('compare','—');set('compareDetail','');set('avg','Rp 0');set('count','0');set('days','');set('periodLabel','');set('historyCount','');historyMonthKey='';historySelection='';shown=40;set('connectionInfo','');set('referenceCount','Daftar kategori transaksi');set('categoryCount','0 kategori');set('insightPeriod','');$('search').value='';go('dashboard')}
+function clearWorkspace(){clearCategoryDrilldown();api=null;referenceCats=[];items=[];skipped=0;edit=null;connected(false);if($('editor').open)$('editor').close();$('amount').value='';$('detail').value='';$('category').value='';$('account').value='';['latest','historyList','categoriesChart','trend','comparisonBars','categoryList','quickCats','accountOptions'].forEach(id=>$(id).replaceChildren());set('total','Rp 0');set('topCat','—');set('topAmount','Rp 0');set('dailyAvg','Rp 0');set('compare','—');set('compareDetail','');set('avg','Rp 0');set('count','0');set('days','');set('periodLabel','');set('historyCount','');historyMonthKey='';historySelection='';shown=40;set('connectionInfo','');set('referenceCount','Daftar kategori transaksi');set('categoryCount','0 kategori');set('insightPeriod','');$('search').value='';go('dashboard')}
 
 async function restoreSession(){
  if(working||authPending)return;
@@ -41,7 +42,14 @@ async function load(){const raw=await api.read();const p=parseRows(raw);items=p.
 async function sync(){if(working||authPending)return;if(!api)return;busy(true,'Sinkronisasi…');try{await load();toast(skipped?'Data diperbarui; '+skipped+' baris tidak valid dilewati.':'Data diperbarui.')}catch(err){fail(err)}finally{busy(false)}}
 $('sync').onclick=sync;
 $('disconnect').onclick=async()=>{if(working||!confirm('Keluar dari aplikasi? Data di Google Sheets tetap aman.'))return;busy(true,'Mengakhiri sesi…');try{await requestApi('./auth/logout',{method:'POST'});clearWorkspace();toast('Berhasil keluar.')}catch(err){fail(err)}finally{busy(false)}};
-function go(p){page=p;document.querySelectorAll('.page').forEach(n=>n.hidden=n.id!==p);document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.go===(p==='categories'?'settings':p)));if(p==='history')renderHistory();window.scrollTo({top:0,behavior:'instant'})}
+function go(p){
+ if(p!=='categoryDetail'&&$('transactionDetail').open)$('transactionDetail').close();
+ page=p;document.querySelectorAll('.page').forEach(n=>n.hidden=n.id!==p);
+ document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.go===(p==='categories'?'settings':p==='categoryDetail'?'dashboard':p)));
+ if(p==='history')renderHistory();
+ if(p==='categoryDetail')renderCategoryDetail();
+ window.scrollTo({top:0,behavior:'instant'});
+}
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 // Category icons are presentation only. Spreadsheet and reference values stay unchanged.
 const CATEGORY_ICONS=Object.freeze({"belanja dapur":"🛒","elektronik & gadget":"📱","hiburan & game":"🎮","hunian & tagihan":"🏠","kantor":"💼","kebutuhan rumah tangga":"🧺","kesehatan":"🩺","makan utama":"🍽️","makanan ringan":"🍿","pakaian & aksesori":"👕","parkir":"🅿️","pendidikan & administrasi":"📚","perawatan diri":"🧴","perawatan kendaraan":"🔧","perjalanan & mudik":"🧳","pulsa & internet":"📶","transportasi":"🚗","lainnya":"🏷️"});
@@ -89,7 +97,66 @@ function txRow(t,showOptions=false){
  menu.append(editBtn,deleteBtn);options.append(toggle,menu);wrap.append(b,options);return wrap;
 }
 function transactions(id,list){if(!list.length){empty(id,id==='historyList'?'Belum ada transaksi yang sesuai pada bulan dan tahun ini.':'Belum ada transaksi pada periode ini.');return}$(id).replaceChildren(...list.map(t=>txRow(t,id==='historyList')))}
-function donut(groups,total){if(!groups.length||total===0){empty('categoriesChart','Belum ada pengeluaran untuk ditampilkan.');return}const top=groups.length>7?[...groups.slice(0,7),{name:'Lainnya',value:groups.slice(7).reduce((a,b)=>a+b.value,0)}]:groups;let at=0;const slices=top.map((g,i)=>{const from=at;at+=g.value/total*100;return colors[i]+' '+from+'% '+at+'%'});const wrap=el('div','chart-layout'), ring=el('div','donut');ring.style.background='conic-gradient('+slices.join(',')+')';ring.setAttribute('aria-label','Grafik proporsi pengeluaran per kategori');ring.append(el('span','donut-center',groups.length+' kategori'));const legend=el('div','legend');top.forEach((g,i)=>{const l=el('div','legend-row'),dot=el('span','dot');dot.style.background=colors[i];l.append(dot,el('span','legend-name',categoryLabel(g.name)),el('span','legend-value',Math.round(g.value/total*100)+'%'));l.title=rupiah(g.value);legend.append(l)});wrap.append(ring,legend);$('categoriesChart').replaceChildren(wrap)}
+function clearCategoryDrilldown(){
+ if($('transactionDetail').open)$('transactionDetail').close();
+ activeCategory=null;categoryRange=null;categoryShown=40;activeDetail=null;homeScroll=0;
+ $('categoryTransactions').replaceChildren();$('detailFields').replaceChildren();
+ ['drillTitle','drillPeriod','drillTotal','drillCount','detailAmount'].forEach(id=>set(id,''));
+}
+function openCategory(name){
+ activeCategory=name;categoryRange={...period()};categoryShown=40;homeScroll=window.scrollY;
+ go('categoryDetail');$('drillTitle').focus({preventScroll:true});
+}
+$('backToDashboard').onclick=()=>{go('dashboard');window.scrollTo({top:homeScroll,behavior:'instant'});[...$('categoriesChart').querySelectorAll('button')].find(b=>b.dataset.category===activeCategory)?.focus({preventScroll:true})};
+$('moreCategory').onclick=()=>{categoryShown+=40;renderCategoryDetail()};
+function renderCategoryDetail(){
+ if(activeCategory===null||!categoryRange)return;
+ const list=inRange(items,categoryRange).filter(t=>t.category===activeCategory);
+ $('drillTitle').replaceChildren(categoryBadge(activeCategory),document.createTextNode(activeCategory));
+ set('drillPeriod',humanDate(categoryRange.start)+' – '+humanDate(categoryRange.end));
+ set('drillTotal',rupiah(sum(list)));set('drillCount',list.length+' transaksi');
+ const container=$('categoryTransactions');
+ if(!list.length)empty('categoryTransactions','Belum ada transaksi pada kategori dan periode ini.');
+ else container.replaceChildren(...list.slice(0,categoryShown).map(t=>{
+  const b=el('button','tx drill-tx');b.type='button';
+  const desc=el('span','tx-description');desc.append(el('strong','',t.detail||'Tanpa catatan'),el('small','',[humanDate(t.date),t.account].filter(Boolean).join(' · ')));
+  const arrow=el('span','drill-chevron','›');arrow.setAttribute('aria-hidden','true');
+  b.append(categoryBadge(t.category,'tx-icon category-badge'),desc,el('span','tx-amount','−'+rupiah(t.amount)),arrow);
+  b.onclick=()=>openTransactionDetail(t);return b;
+ }));
+ $('moreCategory').hidden=list.length<=categoryShown;
+}
+function openTransactionDetail(t){
+ if(working||!api)return;activeDetail=t;
+ set('detailAmount','−'+rupiah(t.amount));
+ const fields=[['Kategori',t.category],['Tanggal',humanDate(t.date)],['Detail',t.detail||'—'],['Rekening',t.account||'Tidak dicantumkan'],['Bulan',monthLabel(t.date)]];
+ $('detailFields').replaceChildren(...fields.map(([label,value])=>{
+  const row=el('div','detail-field');row.append(el('dt','',label),el('dd','',value));return row;
+ }));
+ $('transactionDetail').showModal();
+}
+$('closeTransactionDetail').onclick=()=>$('transactionDetail').close();
+$('transactionDetail').addEventListener('close',()=>{activeDetail=null});
+$('editFromDetail').onclick=()=>{const t=activeDetail;if(!t||working||!api)return;$('transactionDetail').close();openEditor(t)};
+function donut(groups,total){
+ if(!groups.length){empty('categoriesChart','Belum ada pengeluaran untuk ditampilkan.');return}
+ const top=groups.length>7?[...groups.slice(0,7),{name:'Lainnya',value:groups.slice(7).reduce((a,b)=>a+b.value,0)}]:groups;
+ let at=0;const slices=top.map((g,i)=>{const from=at;at+=total?g.value/total*100:0;return colors[i]+' '+from+'% '+at+'%'});
+ const wrap=el('div','category-chart-layout'),ring=el('div','donut category-donut');
+ ring.style.background=total?'conic-gradient('+slices.join(',')+')':'var(--line)';
+ ring.setAttribute('role','img');ring.setAttribute('aria-label','Grafik proporsi pengeluaran per kategori');
+ ring.append(el('span','donut-center',groups.length+' kategori'));
+ const legend=el('div','category-drill-list');
+ groups.forEach((g,i)=>{
+  const b=el('button','category-drill-row');b.type='button';b.dataset.category=g.name;
+  const dot=el('span','dot');dot.style.background=colors[Math.min(i,7)];dot.setAttribute('aria-hidden','true');
+  const identity=el('span','category-drill-name');identity.append(categoryBadge(g.name),el('strong','',g.name));
+  const value=el('span','category-drill-value');value.append(el('strong','',rupiah(g.value)),el('small','',Math.round(total?g.value/total*100:0)+'%'));
+  const arrow=el('span','drill-chevron','›');arrow.setAttribute('aria-hidden','true');
+  b.append(dot,identity,value,arrow);b.onclick=()=>openCategory(g.name);legend.append(b);
+ });
+ wrap.append(ring,legend);$('categoriesChart').replaceChildren(wrap);
+}
 function bars(id,data){if(!data.length){empty(id,'Belum ada data.');return}const max=Math.max(...data.map(x=>x.value),1),list=el('div','bar-list');for(const d of data){const row=el('div','bar-row'),label=el('div','bar-label'),track=el('div','track'),fill=el('div','bar-fill');label.append(el('span','',d.name),el('strong','',rupiah(d.value)));fill.style.width=(d.value/max*100)+'%';track.append(fill);row.append(label,track);list.append(row)}$(id).replaceChildren(list)}
 function renderDash(){const r=period(),selected=inRange(items,r),total=sum(selected),groups=groupBy(selected,t=>t.category),now=today(),end=r.end>now&&r.start<=now?now:r.end,days=r.valid?countDays(r.start,end):0;const avg=days?total/days:0;const label=r.valid?humanDate(r.start)+' – '+humanDate(r.end):'Pilih rentang tanggal yang valid';set('periodLabel',label);set('total',rupiah(total));set('count',selected.length);set('avg',rupiah(avg));set('insightPeriod',label);set('topCat',groups[0]?categoryLabel(groups[0].name):'—');set('topAmount',groups.length?rupiah(groups[0].value):'Rp 0');set('dailyAvg',rupiah(avg));set('days',days+' hari kalender'+(r.end>now&&r.start<=now?' hingga hari ini':''));donut(groups,total);bars('trend',selected.length?trend(selected,r):[]);transactions('latest',selected.slice(0,5));
  const kind=$('period').value;const before=comparableRange(kind==='pickMonth'?'month':kind==='pickYear'?'year':kind,r,now);if(before){const cur=sum(inRange(items,{...r,end:before.currentEnd})),old=sum(inRange(items,before)), diff=cur-old;set('compare',old?((diff/old*100)>0?'+':'')+(diff/old*100).toFixed(1).replace('.',',')+'%':cur?'Belum ada pembanding':'Rp 0');set('compareDetail',humanDate(before.start)+' – '+humanDate(before.end)+' dibandingkan periode terpilih hingga '+humanDate(before.currentEnd)+'.');bars('comparisonBars',[{name:'Periode sebelumnya',value:old},{name:'Periode terpilih',value:cur}])}else{set('compare','—');set('compareDetail','Pilih periode tertentu untuk membandingkan.');$('comparisonBars').replaceChildren()}}
@@ -121,7 +188,7 @@ function changeHistoryPeriod(){
 ['historyMonthChoice','historyYearChoice'].forEach(id=>$(id)?.addEventListener('change',changeHistoryPeriod));
 $('more').onclick=()=>{shown+=40;renderHistory()};
 $('clearFilters').onclick=()=>{['search','historyCat'].forEach(id=>$(id).value='');historySelection=today().slice(0,7);shown=40;renderHistory()};
-function refresh(){updateCats();renderDash();renderHistory()}
+function refresh(){if($('transactionDetail').open)$('transactionDetail').close();updateCats();renderDash();renderHistory();if(page==='categoryDetail')renderCategoryDetail()}
 function openEditor(t=null){if(!api||working||authPending)return;if(!t&&!referenceCats.length){go('categories');toast('Tambahkan kategori terlebih dahulu.',true);return}edit=t;$('formFeedback').hidden=true;set('editorTitle',t?'Edit transaksi':'Tambah transaksi');$('delete').hidden=!t;$('amount').value=t?new Intl.NumberFormat('id-ID').format(t.amount):'';setCategoryOptions(t?.category||'');$('date').value=t?.date||today();$('account').value=t?.account||'';$('detail').value=t?.detail||'';set('monthPreview','Periode otomatis: '+monthLabel($('date').value));let popular=[...new Set(items.map(t=>t.category).filter(c=>referenceCats.includes(c)))].slice(0,6);$('quickCats').replaceChildren(...popular.map(c=>{const b=el('button','chip',categoryLabel(c));b.type='button';b.onclick=()=>{$('category').value=c};return b}));$('editor').showModal();$('amount').focus()}
 $('add').onclick=()=>openEditor();$('closeEditor').onclick=()=>{if(!working)$('editor').close()};$('editor').addEventListener('cancel',e=>{if(working)e.preventDefault()});$('date').onchange=()=>set('monthPreview',validDate($('date').value)?'Periode otomatis: '+monthLabel($('date').value):'');
 $('amount').addEventListener('input',e=>{const raw=e.target.value.replace(/\./g,'');if(/^\d*$/.test(raw))e.target.value=raw.replace(/\B(?=(\d{3})+(?!\d))/g,'.');else toast('Masukkan angka Rupiah tanpa tanda negatif atau desimal.',true)});
