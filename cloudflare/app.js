@@ -195,10 +195,19 @@ function renderHistory(){
   yearChoice.value=year;monthChoice.value=month
  }
  const date=historySelection+'-01',r=rangeFor('month',date);
- if($('historyMonth'))set('historyMonth',monthLabel(date));
- const q=$('search').value.trim().toLowerCase(),c=$('historyCat').value;
- const filtered=inRange(items,r).filter(t=>(!c||t.category===c)&&(!q||[t.category,t.detail,t.account,t.date].join(' ').toLowerCase().includes(q)));
- set('historyCount',filtered.length+' transaksi');transactions('historyList',filtered.slice(0,shown));$('more').hidden=filtered.length<=shown
+ const words=$('search').value.trim().toLocaleLowerCase('id').split(/\s+/).filter(Boolean),searching=words.length>0,c=$('historyCat').value;
+ set('historyMonth',searching?'Semua periode':monthLabel(date));
+ $('historyScopeCategory').hidden=searching;$('historyScopeDates').hidden=searching;$('historySearchScope').hidden=!searching;
+ // A search never inherits the monthly or category filter. Restore those filters when the query is cleared.
+ const filtered=searching?items.filter(t=>{
+  const formattedDate=t.date.split('-').reverse().join('/');
+  const haystack=[t.category,t.detail,t.account,t.date,humanDate(t.date),formattedDate,monthLabel(t.date),t.oldMonth,String(t.amount),rupiah(t.amount)].join(' ').toLocaleLowerCase('id');
+  return words.every(word=>haystack.includes(word));
+ }):inRange(items,r).filter(t=>!c||t.category===c);
+ set('historyCount',filtered.length+' transaksi');
+ if(searching&&!filtered.length)empty('historyList','Tidak ada transaksi yang cocok di seluruh data.');
+ else transactions('historyList',filtered.slice(0,shown));
+ $('more').hidden=filtered.length<=shown
 }
 function changeHistoryPeriod(){
  const month=$('historyMonthChoice')?.value,year=$('historyYearChoice')?.value;
