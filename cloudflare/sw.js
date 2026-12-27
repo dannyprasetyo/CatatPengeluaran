@@ -1,6 +1,58 @@
-const CACHE='catat-private-v1';
-const ASSETS=['./','./index.html','./styles.css','./app.js','./model.js','./browser-sheets.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(p=>new Request(p,{cache:'reload'})))).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('catat-private-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==self.location.origin||u.pathname.startsWith('/auth/')||u.pathname.startsWith('/api/'))return;const urls=ASSETS.map(p=>new URL(p,self.registration.scope).href);if(!urls.includes(u.href)&&e.request.mode!=='navigate')return;e.respondWith(fetch(e.request,{cache:'no-store'}).then(r=>{if(r.ok&&urls.includes(u.href)){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(async()=>await caches.match(e.request)||(e.request.mode==='navigate'?await caches.match(new URL('./index.html',self.registration.scope).href):Response.error())))});
-
+const CACHE='catat-private-v2';
+const ROOT=new URL('./',self.registration.scope);
+const ASSETS=['./','./styles.css','./app.js','./model.js','./browser-sheets.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'].map(p=>new URL(p,ROOT).href);
+const OFFLINE_HTML='<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Catat — Koneksi terputus</title><style>body{font:16px system-ui;max-width:420px;margin:15vh auto;padding:24px;color:#253047;background:#f5f6fb}a{display:block;text-align:center;background:#5551c9;color:white;padding:16px;border-radius:12px;text-decoration:none}@media(prefers-color-scheme:dark){body{background:#171923;color:#e6e8f4}}</style><h1>Koneksi terputus</h1><p>Catat belum bisa terhubung. Periksa internet, lalu coba buka kembali. Data di Google Sheets tidak berubah.</p><a href="./">Coba lagi</a></html>';
+self.addEventListener('install',event=>{
+  event.waitUntil((async()=>{
+    const cache=await caches.open(CACHE);
+    await cache.addAll(ASSETS.map(url=>new Request(url,{cache:'reload'})));
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('activate',event=>{
+  event.waitUntil((async()=>{
+    const keys=await caches.keys();
+    await Promise.all(keys.filter(k=>k.startsWith('catat-private-')&&k!==CACHE).map(k=>caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
+async function fallback(key,navigation){
+  try{
+    const cache=await caches.open(CACHE);
+    const cached=await cache.match(key);
+    if(cached&&cached.ok&&!cached.redirected)return cached;
+  }catch{}
+  return new Response(navigation?OFFLINE_HTML:'Koneksi terputus',{
+    status:503,
+    headers:{'Content-Type':navigation?'text/html; charset=utf-8':'text/plain; charset=utf-8','Cache-Control':'no-store'}
+  });
+}
+async function networkFirst(request,key,navigation){
+  let response;
+  try{
+    response=await fetch(request,{cache:'no-store'});
+  }catch{
+    return fallback(key,navigation);
+  }
+  if(response.status>=500)return fallback(key,navigation);
+  if(response.ok&&!response.redirected&&(!navigation||response.headers.get('content-type')?.includes('text/html'))){
+    try{
+      const cache=await caches.open(CACHE);
+      await cache.put(key,response.clone());
+    }catch{}
+  }
+  return response;
+}
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  const url=new URL(request.url);
+  if(request.method!=='GET'||url.origin!==ROOT.origin||url.pathname.startsWith('/auth/')||url.pathname.startsWith('/api/'))return;
+  const navigation=request.mode==='navigate';
+  if(navigation){
+    if(url.pathname!==ROOT.pathname&&url.pathname!==new URL('index.html',ROOT).pathname)return;
+    // Tracking query parameters do not identify a different static app shell.
+    event.respondWith(networkFirst(request,ROOT.href,true));
+  }else if(ASSETS.includes(url.href)){
+    event.respondWith(networkFirst(request,url.href,false));
+  }
+});
