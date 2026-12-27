@@ -12,6 +12,7 @@ class DB{
  }});return make()}
  async batch(queries){return Promise.all(queries.map(q=>q.run()))}
 }
+let sheetRows=[['2026-12-27','Makan','Simulasi',15000,'','Desember 2026'],['2026-12-27','Transportasi','Simulasi',20000,'','Desember 2026'],['2026-12-27','Kantor','Simulasi',10000,'','Desember 2026']];
 const env={GOOGLE_CLIENT_ID:'test.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'mock-secret',OWNER_EMAIL:'owner@example.test',SPREADSHEET_ID:'sheet_test',APP_ORIGIN:origin,SESSION_ENCRYPTION_KEY:Buffer.alloc(32,9).toString('base64'),DB:new DB(),ASSETS:{fetch:()=>new Response('static')}};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
 globalThis.fetch=async(input,init={})=>{
@@ -20,11 +21,11 @@ globalThis.fetch=async(input,init={})=>{
  assert.equal(data.get('redirect_uri'),origin+'/auth/callback');assert.ok(data.get('code_verifier'));return json({access_token:'access-secret',refresh_token:'refresh-secret',expires_in:3600,scope:'openid email https://www.googleapis.com/auth/spreadsheets'})}
  if(url==='https://openidconnect.googleapis.com/v1/userinfo')return json({email:owner,email_verified:true});
  assert.ok(url.startsWith('https://sheets.googleapis.com/v4/spreadsheets/sheet_test'));assert.match(init.headers.Authorization,/^Bearer (access-secret|refreshed-access)$/);
- if(init.method&&init.method!=='GET'){writeCount++;return json({ok:true})}
+ if(init.method&&init.method!=='GET'){writeCount++;const req=JSON.parse(init.body).requests[0].deleteRange;assert.ok(req);assert.deepEqual(req.range,{sheetId:9,startRowIndex:11,endRowIndex:12,startColumnIndex:0,endColumnIndex:6});assert.equal(req.shiftDimension,'ROWS');sheetRows.splice(req.range.startRowIndex-10,1);return json({ok:true})}
  const u=decodeURIComponent(url);
  if(u.includes('A10:F10'))return json({values:[['Tanggal','Kategori','Detail','Nominal','Rekening','Bulan']]});
- if(u.includes('/values/'))return json({values:[['2026-12-27','Makan','Simulasi',15000,'','Desember 2026']]});
- return json({properties:{title:'Private Sheet'},sheets:[{properties:{sheetId:9,title:'Pengeluaran',gridProperties:{rowCount:100}},tables:[{tableId:'t',name:'Pengeluaran',range:{startRowIndex:9,startColumnIndex:0,endColumnIndex:6,endRowIndex:11}}]}]});
+ if(u.includes('/values/')){const m=u.match(/A(\d+):F(\d+)/);assert.ok(m);return json({values:sheetRows.slice(Number(m[1])-11,Number(m[2])-10)})}
+ return json({properties:{title:'Private Sheet'},sheets:[{properties:{sheetId:9,title:'Pengeluaran',gridProperties:{rowCount:100}},tables:[{tableId:'t',name:'Pengeluaran',range:{startRowIndex:9,startColumnIndex:0,endColumnIndex:6,endRowIndex:10+sheetRows.length}}]}]});
 };
 const call=(path,{method='GET',cookie='',body,requestOrigin=origin}={})=>worker.fetch(new Request(origin+path,{method,headers:{...(cookie?{cookie}:{}),...(method!=='GET'?{origin:requestOrigin}:{}),...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),env);
 const without=await call('/api/transactions');assert.equal(without.status,401);
@@ -37,5 +38,6 @@ const read=await call('/api/transactions',{cookie:sid});assert.equal(read.status
 record.token_expires=Date.now()-1;const refreshed=await call('/api/transactions',{cookie:sid});assert.equal(refreshed.status,200);assert.equal(refreshCount,1);
 const cross=await call('/api/transactions',{method:'DELETE',cookie:sid,body:{target:{}},requestOrigin:'https://attacker.example'});assert.equal(cross.status,403);
 const invalid=await call('/api/transactions',{method:'POST',cookie:sid,body:{values:[1,'x','',-1,'','']}});assert.equal(invalid.status,400);assert.equal(writeCount,0);
+const selected=sheetRows[1];const deletion=await call('/api/transactions',{method:'DELETE',cookie:sid,body:{target:{row:12,raw:selected}}});assert.equal(deletion.status,200);assert.equal(writeCount,1);const reread=await call('/api/transactions',{cookie:sid});const remaining=(await reread.json()).rows;assert.deepEqual(remaining.map(row=>row[1]),['Makan','Kantor']);const stale=await call('/api/transactions',{method:'DELETE',cookie:sid,body:{target:{row:12,raw:selected}}});assert.equal(stale.status,409);assert.equal(writeCount,1);console.log('PASS: 3 → 2 rows, non-target transactions preserved, repeated deletion blocked.');
 const logout=await call('/auth/logout',{method:'POST',cookie:sid});assert.equal(logout.status,200);assert.equal(rows.size,0);assert.equal((await call('/api/transactions',{cookie:sid})).status,401);
 console.log('PASS: PKCE/state, owner-only login, encrypted D1 credentials, persistent HttpOnly cookie, server refresh, cross-origin denial, invalid write blocked, logout, and no real spreadsheet writes.');
