@@ -1,9 +1,9 @@
 # Catat — autentikasi persisten (Cloudflare Workers Free)
-Branch `persistent-login` tidak mengubah aplikasi GitHub Pages pada branch `main`.
+Kode backend berada di folder `cloudflare/`; file aplikasi GitHub Pages pada root tetap tidak diubah. Branch `persistent-login` adalah sumber awal migrasi; konfigurasi Cloudflare dapat dideploy dari `main`.
 Worker, frontend dan API menggunakan origin yang sama agar cookie aman berfungsi di PWA.
 
 ## Deploy
-1. Masuk ke dashboard Cloudflare, pilih Workers & Pages, Create, Import repository GitHub. Batasi akses GitHub pada repository CatatPengeluaran saja. Gunakan branch `persistent-login`, paket Free. Nama Worker: `catat-pengeluaran`.
+1. Masuk ke dashboard Cloudflare, pilih Workers & Pages, Create, Import repository GitHub. Batasi akses GitHub pada repository CatatPengeluaran saja. Gunakan branch `main` (atau `persistent-login` jika tersedia), paket Free. Nama Worker: `catat-pengeluaran`.
 2. Build command: `node cloudflare/build.mjs`. Deploy command: `npx wrangler@4 deploy`. Wrangler 4.45+ mendukung pembuatan resource D1 otomatis; pastikan binding DB bernama DB dan database catat-sessions ada. Bila auto-provisioning tidak tersedia pada build token, buat database D1 melalui dashboard dan tambahkan ID database pada wrangler.jsonc sebelum deploy.
 3. Catat URL Worker HTTPS yang sebenarnya.
 4. Di Google Cloud Console buka OAuth client Web Application yang telah dibuat. Tambahkan redirect URI tepat `https://<alamat-worker>/auth/callback`; jangan hapus URI/origin lama. Untuk refresh token yang tidak dibatasi tujuh hari, periksa status OAuth audience; untuk pemakaian pribadi, pindahkan dari Testing ke In production jika memang sesuai dan pemilik memahami layar persetujuan aplikasi belum terverifikasi.
