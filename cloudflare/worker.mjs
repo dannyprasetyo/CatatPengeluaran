@@ -119,18 +119,24 @@ async function categories(req,env){
  const {names,stored}=await readCategories(env);
  if(req.method==='GET')return json({categories:names,categoryIcons:await readCategoryIcons(env)});
  const data=await body(req),name=categoryName(data?.name),index=names.findIndex(n=>n.toLowerCase()===name.toLowerCase());
- let next;
- if(req.method==='POST'&&data.icon!==undefined&&!isCategoryIcon(data.icon))bad(400,'Pilih ikon dari daftar yang tersedia.');
+ let next,iconName=name;
+ if((req.method==='PATCH'||req.method==='POST'&&data.icon!==undefined)&&!isCategoryIcon(data.icon))bad(400,'Pilih ikon dari daftar yang tersedia.');
  if(req.method==='POST'){if(index>=0)bad(409,'Kategori sudah tersedia.');if(names.length>=250)bad(400,'Maksimal 250 kategori.');next=[...names,name]}
+ else if(req.method==='PATCH'){
+  if(index<0||names[index]!==name)bad(409,'Kategori sudah berubah. Sinkronkan dan coba kembali.');
+  iconName=categoryName(data.newName);
+  if(names.some((n,i)=>i!==index&&n.toLowerCase()===iconName.toLowerCase()))bad(409,'Kategori sudah tersedia.');
+  next=names.map((n,i)=>i===index?iconName:n);
+ }
  else {if(index<0)bad(409,'Kategori sudah tidak tersedia.');next=names.filter((_,i)=>i!==index)}
  next.sort((a,b)=>a.localeCompare(b,'id'));
  const update=env.DB.prepare('UPDATE category_reference SET names=? WHERE id=1 AND names=?').bind(JSON.stringify(next),stored);
  // Store names in the original format and icon overrides in a separate table.
  // A deleted category keeps its historic icon for existing transactions.
  let result;
- if(req.method==='POST'&&data.icon!==undefined){
+ if((req.method==='POST'||req.method==='PATCH')&&data.icon!==undefined){
   await readCategoryIcons(env);
-  const [changed]=await env.DB.batch([update,env.DB.prepare('INSERT INTO category_icons (name,icon) SELECT ?,? WHERE EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?) ON CONFLICT(name) DO UPDATE SET icon=excluded.icon').bind(name,data.icon,JSON.stringify(next))]);
+  const [changed]=await env.DB.batch([update,env.DB.prepare('INSERT INTO category_icons (name,icon) SELECT ?,? WHERE EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?) ON CONFLICT(name) DO UPDATE SET icon=excluded.icon').bind(iconName,data.icon,JSON.stringify(next))]);
   result=changed;
  }else result=await update.run();
  if(result.meta?.changes!==1)bad(409,'Referensi berubah. Sinkronkan dan coba kembali.');
@@ -302,7 +308,7 @@ async function dispatch(req,env){
   if(['/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path)&&req.method==='POST')return await stageEndpoint(req,env,path);
   if(path==='/api/migrate'&&req.method==='POST')return await migrate(req,env);
   if(path==='/api/users'&&['GET','POST','PATCH'].includes(req.method))return await manage(req,env);
-  if(path==='/api/categories'&&['GET','POST','DELETE'].includes(req.method))return await categories(req,env);
+  if(path==='/api/categories'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await categories(req,env);
   if(path==='/api/transactions'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await transactions(req,env);
   return json({error:'Rute tidak ditemukan.'},404);
  }catch(e){const status=e instanceof HttpError?e.status:503;return json({error:e instanceof HttpError?e.message:'Layanan sementara tidak tersedia.'},status,status===401?{'set-cookie':cookie(COOKIE,'',0)}:{})}

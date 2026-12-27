@@ -475,6 +475,16 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 
 /* Icon picker shares the active theme and dark-mode tokens. */
 .category-form{display:grid;gap:12px}
+#categoryFormPanel{scroll-margin-top:16px}
+.category-form-actions{display:flex;gap:8px}
+.category-form-actions .primary{flex:1}
+.category-form-actions .secondary{flex:0 0 auto}
+.reference-actions{display:flex;align-items:center;gap:3px;flex-shrink:0}
+.reference-edit{background:var(--soft);color:var(--accent);min-height:44px;min-width:44px;padding:9px 10px;border-radius:10px;font-size:.82rem}
+.reference-edit:hover,.reference-edit:focus-visible{background:var(--control)}
+#categories .reference-row{gap:8px}
+#categories .category-identity{gap:8px}
+
 .category-icon-picker{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--control);color:var(--text);text-align:left}
 .category-icon-copy{display:grid;flex:1;gap:3px;min-width:0}
 .category-icon-copy strong{font-size:.88rem;font-weight:650}

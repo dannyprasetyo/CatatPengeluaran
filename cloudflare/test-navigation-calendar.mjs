@@ -17,7 +17,7 @@ function element(tag='div'){
 const id=s=>{if(!ids.has(s))ids.set(s,element());return ids.get(s)};
 const doc={querySelector(){return null}};
 let trail=[],page='dashboard';
-const context={api:{},page,$:id,document:doc,working:false,saveJob:null,attachments:{pending:()=>false},
+const context={api:{},editingCategory:null,resetCategoryForm(){context.editingCategory=null;trail.push('cancel-category')},page,$:id,document:doc,working:false,saveJob:null,attachments:{pending:()=>false},
  calendars:{close:()=>{id('calendarDialog').close();trail.push('calendar')}},
  dropdowns:{close:()=>{id('choiceSheet').close();trail.push('dropdown')}},
  closeHistoryMenus(){},setHistoryFilter(){id('historyFilterPanel').hidden=true},setDashboardFilter(){id('dashboardFilterPanel').hidden=true},openIconPicker(){},
@@ -41,6 +41,9 @@ hist.back();assert.equal(context.page,'trendOverview');hist.back();assert.equal(
 visit(()=>context.page='history');visit(()=>id('historyFilterPanel').hidden=false);visit(()=>id('choiceSheet').showModal());
 hist.back();assert.equal(id('choiceSheet').open,false);hist.back();assert.equal(id('historyFilterPanel').hidden,true);hist.back();assert.equal(context.page,'dashboard');
 visit(()=>id('editor').showModal());id('editor').close();nav.sync();hist.back();assert.equal(context.page,'dashboard');
+visit(()=>{context.page='categories';context.editingCategory='Kantor'});
+hist.back();assert.equal(context.editingCategory,null);assert.equal(context.page,'categories');
+hist.back();assert.equal(context.page,'settings');hist.back();assert.equal(context.page,'dashboard');
 assert.equal(index,0);nav.dispose();
 assert.deepEqual(shiftMonth(2026,11,1),[2027,0]);assert.deepEqual(shiftMonth(2026,0,-1),[2025,11]);assert.equal(calendarDays(2024,1).filter(Boolean).length,29);assert.equal(calendarDays(2026,1).filter(Boolean).length,28);
 assert.equal(calendarDays(2026,0).findIndex(Boolean),3);assert.equal(calendarDays(2026,0).find(Boolean),'2026-01-01');

@@ -64,6 +64,25 @@ assert.equal((await call('/api/categories','POST',a.cookie,{name:'BELANJA BULANA
 assert.equal((await call('/api/categories','POST',b.cookie,{name:'Forbidden',icon:'💰'})).status,403);
 const removed=await call('/api/categories','DELETE',a.cookie,{name:'Belanja Bulanan'});assert.equal(removed.status,200);const remaining=await removed.json();assert.deepEqual(remaining.categories,oldCategories);assert.deepEqual(remaining.categoryIcons,categoryData.categoryIcons);
 console.log('PASS: shared category icon persistence, member reads, validated icons, admin-only changes, historic icons retained.');
+// Editing a reference updates only category metadata, never past transaction rows.
+const originalRows=JSON.stringify(rows),originalWrites=writes;
+const patch=(name,newName,icon,cookie=a.cookie)=>call('/api/categories','PATCH',cookie,{name,newName,icon});
+assert.equal((await patch('Kantor','Kantor Baru','💼',b.cookie)).status,403);
+assert.equal((await patch('Kantor','parkir','💼')).status,409);
+assert.equal((await patch('Kantor','','💼')).status,400);
+assert.equal((await patch('Kantor','Kantor Baru','<script>')).status,400);
+assert.equal((await patch('Kantor','Kantor','💼')).status,200);
+const renamed=await patch('Kantor','Kantor Baru','💰');assert.equal(renamed.status,200);
+const editedCategory=await renamed.json();assert.ok(editedCategory.categories.includes('Kantor Baru'));assert.ok(!editedCategory.categories.includes('Kantor'));
+assert.equal(editedCategory.categoryIcons.find(x=>x.name==='Kantor Baru').icon,'💰');
+assert.equal(editedCategory.categoryIcons.find(x=>x.name==='Kantor').icon,'💼');
+assert.deepEqual(await (await call('/api/categories','GET',b.cookie)).json(),editedCategory);
+assert.equal((await patch('Kantor','Other','💼')).status,409);
+assert.equal(JSON.stringify(rows),originalRows);assert.equal(writes,originalWrites);
+assert.equal((await patch('Kantor Baru','Kantor','💼')).status,200);
+assert.equal(JSON.stringify(rows),originalRows);assert.equal(writes,originalWrites);
+console.log('PASS: shared category rename/icon edit, duplicate, invalid and stale requests rejected, member cannot edit, historical spreadsheet rows unchanged.');
+
 assert.equal((await call('/api/categories','POST',b.cookie,{name:'Forbidden'})).status,403);
 assert.equal((await call('/api/users','GET',b.cookie)).status,403);
 assert.equal((await call('/api/users','PATCH',a.cookie,{email:member,active:false})).status,200);
