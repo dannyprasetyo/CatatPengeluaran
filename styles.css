@@ -503,3 +503,29 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .trend-entry>strong{flex:1;font-size:1rem;letter-spacing:-.025em;min-width:0}
 .trend-entry:hover{background:var(--control)}.trend-entry:active{transform:scale(.99)}
 #trendScope{margin-top:6px}
+
+/* One compact, accessible filter disclosure on the Home page. */
+.dashboard-filter{padding:0;gap:0;min-width:0}
+.dashboard-filter-toggle{width:100%;min-height:74px;padding:14px 17px;display:flex;align-items:center;gap:12px;border-radius:22px;background:transparent;color:var(--text);text-align:left}
+.dashboard-filter-toggle:hover{background:var(--control)}
+.dashboard-filter-icon{position:relative;width:23px;height:22px;flex:0 0 23px;border:1.8px solid var(--accent);border-radius:6px;background:linear-gradient(var(--accent),var(--accent)) center 6px/100% 1.5px no-repeat}
+.dashboard-filter-icon::before,.dashboard-filter-icon::after{content:'';position:absolute;top:-4px;width:2px;height:7px;border-radius:2px;background:var(--accent)}
+.dashboard-filter-icon::before{left:5px}.dashboard-filter-icon::after{right:5px}
+.dashboard-filter-copy{display:grid;gap:4px;flex:1;min-width:0}.dashboard-filter-copy strong{font-size:.97rem;letter-spacing:-.015em}.dashboard-filter-copy small{font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.dashboard-filter-chevron{height:9px;width:9px;flex:0 0 9px;margin:0 4px 4px 0;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s ease}
+.dashboard-filter-toggle[aria-expanded="true"] .dashboard-filter-chevron{transform:rotate(225deg);margin-bottom:-4px}
+.dashboard-filter-panel{display:grid;padding:14px 16px 16px;gap:11px;border-top:1px solid var(--line);animation:filter-enter .2s ease-out}
+.dashboard-filter-panel>label[for="period"]{margin-bottom:-5px}
+.dashboard-filter-done{min-height:44px;margin-top:3px;padding:8px 12px}
+@keyframes filter-enter{from{opacity:.5;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+
+/* Chart animation is presentation-only; values and click targets never change. */
+@property --donut-sweep{syntax:"<angle>";inherits:false;initial-value:360deg}
+.category-donut{position:relative;isolation:isolate;width:clamp(126px,44vw,148px);height:auto;aspect-ratio:1}
+.category-donut .donut-center{position:relative;z-index:1;width:67%;height:67%;background:var(--surface)}
+.donut-slices{position:absolute;inset:0;border-radius:50%;--donut-sweep:360deg;mask-image:conic-gradient(#000 0deg var(--donut-sweep),transparent var(--donut-sweep) 360deg);animation:donut-sweep .72s cubic-bezier(.22,.8,.25,1) both}
+@keyframes donut-sweep{from{--donut-sweep:0deg;opacity:.4}to{--donut-sweep:360deg;opacity:1}}
+#trend .bar-fill,#comparisonBars .bar-fill{animation:chart-grow .5s cubic-bezier(.22,.85,.25,1) both;transform-origin:left center}
+@keyframes chart-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(min-width:650px){.category-donut{width:140px}}
+@media(prefers-reduced-motion:reduce){.dashboard-filter-chevron{transition:none}.donut-slices{--donut-sweep:360deg;mask-image:none}}

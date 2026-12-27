@@ -47,3 +47,44 @@ range={valid:false,start:'',end:''};const before=nav.length;context.openTrendOve
 context.userScope='name:Sissy';range=rangeFor('month','2026-12-27');context.openCategory('Parkir');
 assert.equal(context.drillReturnPage,'dashboard');assert.equal(context.drillScope,'name:Sissy');assert.equal(node('backToDashboard').textContent,'‹ Beranda');
 console.log('PASS: home order, latest removed, trend page respects date/user filter, daily/monthly drilldown, back navigation, empty data, invalid ranges.');
+
+// Compact filter disclosure and animation use existing period and user state.
+assert.match(home,/<button id="toggleDashboardFilter"[^>]*aria-expanded="false"[^>]*aria-controls="dashboardFilterPanel"/);
+assert.match(home,/<div id="dashboardFilterPanel"[^>]*hidden>/);
+assert.match(home,/<button id="closeDashboardFilter"[^>]*>Selesai<\/button>/);
+const chartSource=source.slice(source.indexOf('function donut('),source.indexOf('function renderDash('));
+const filterSource=source.slice(source.indexOf('function setDashboardFilter('),source.indexOf('function setHistoryFilter('));
+const css=readFileSync(new URL('../styles.css',import.meta.url),'utf8');
+const fields=new Map();
+const makeNode=(tag='',cls='',text='')=>({tag,className:cls,textContent:text,style:{},dataset:{},attrs:{},children:[],hidden:false,value:'',focused:false,
+ setAttribute(k,v){this.attrs[k]=v},focus(){this.focused=true},append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes}});
+const field=id=>{if(!fields.has(id))fields.set(id,makeNode());return fields.get(id)};
+const calls=[];
+const ctx={api:{multiuser:true},userScope:'name:Sissy',$:field,set:(id,v)=>field(id).textContent=v,monthLabel:s=>humanDate(s).split(' ').slice(1).join(' '),
+ colors:Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')'),el:makeNode,categoryBadge:name=>makeNode('span','category-badge',name),
+ rupiah:n=>'Rp '+n,openCategory:name=>calls.push(name),empty:(id,text)=>field(id).replaceChildren(makeNode('p','empty',text))};
+vm.createContext(ctx);vm.runInContext(chartSource+filterSource,ctx);
+field('dashboardFilterPanel').hidden=true;
+field('toggleDashboardFilter').onclick();assert.equal(field('dashboardFilterPanel').hidden,false);assert.equal(field('toggleDashboardFilter').attrs['aria-expanded'],'true');
+field('period').value='month';ctx.renderDashboardFilterSummary(rangeFor('month','2026-12-27'));assert.equal(field('dashboardFilterSummary').textContent,'Desember 2026 · Sissy');
+field('period').value='pickYear';ctx.renderDashboardFilterSummary(rangeFor('year','2025-12-27'));assert.equal(field('dashboardFilterSummary').textContent,'Tahun 2025 · Sissy');
+field('closeDashboardFilter').onclick();assert.equal(field('dashboardFilterPanel').hidden,true);assert.equal(field('toggleDashboardFilter').attrs['aria-expanded'],'false');assert.equal(field('toggleDashboardFilter').focused,true);assert.equal(field('period').value,'pickYear');
+ctx.userScope='self';field('period').value='custom';ctx.renderDashboardFilterSummary({valid:false});assert.equal(field('dashboardFilterSummary').textContent,'Periode belum valid · Data saya');
+ctx.api.multiuser=false;field('period').value='all';ctx.renderDashboardFilterSummary(rangeFor('all','2026-12-27'));assert.equal(field('dashboardFilterSummary').textContent,'Semua periode');
+ctx.donut([{name:'Kantor',value:30},{name:'Parkir',value:70}],100);
+const pieChart=field('categoriesChart').children[0],ring=pieChart.children[0],slices=ring.children[0];
+assert.equal(slices.className,'donut-slices');assert.match(slices.style.background,/0% 30%.*30% 100%/);
+assert.equal(ring.attrs.role,'img');assert.equal(ring.children[1].textContent,'2 kategori');pieChart.children[1].children[0].onclick();assert.equal(calls.at(-1),'Kantor');
+const buckets=[{name:'1 Desember',value:30,start:'2026-12-01'},{name:'2 Desember',value:60,start:'2026-12-02'}];
+ctx.bars('trend',buckets,d=>calls.push(d.name));
+const barRows=field('trend').children[0].children;
+assert.equal(barRows[0].children[1].children[0].style.width,'50%');
+assert.equal(barRows[1].children[1].children[0].style.width,'100%');
+assert.equal(barRows[1].children[1].children[0].style.animationDelay,'22ms');
+barRows[1].onclick();assert.equal(calls.at(-1),'2 Desember');
+ctx.bars('comparisonBars',buckets);assert.equal(field('comparisonBars').children[0].children[0].tag,'div');
+ctx.donut([],0);assert.equal(field('categoriesChart').children[0].className,'empty');
+assert.match(css,/@keyframes donut-sweep\{from\{--donut-sweep:0deg;opacity:\.4\}to\{--donut-sweep:360deg/);
+assert.match(css,/@keyframes chart-grow\{from\{transform:scaleX\(0\)\}to\{transform:scaleX\(1\)\}/);
+assert.match(css,/@media\(prefers-reduced-motion:reduce\).*\.donut-slices\{--donut-sweep:360deg;mask-image:none\}/);
+console.log('PASS: compact filter controls and summary preserve selected date/user, chart data and drilldown remain intact, donut/bars have animation and reduced-motion fallback.');
