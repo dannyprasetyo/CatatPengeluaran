@@ -21,6 +21,11 @@
 <main>
 <section id="connection" class="panel connect"><img class="connect-symbol" src="./icons/catkeu-launcher-192.png" alt="" width="42" height="42"><h1>Masuk ke CatKeu</h1><p>Masuk dengan akun Google yang sudah diizinkan. Sesi tersimpan dengan aman.</p><form id="setup"><button id="connectGoogle" class="primary" type="submit">Masuk dengan Google</button><button id="retryConnection" class="secondary" type="button" hidden>Coba muat ulang sesi</button></form><p class="micro">Akses hanya untuk akun terdaftar. Data tetap tersimpan di Google Sheets.</p></section>
 <div id="workspace" hidden>
+<div id="saveNotice" class="save-notice" role="status" aria-live="polite" hidden>
+ <div class="save-notice-copy"><strong id="saveNoticeTitle">Sedang menyimpan…</strong><small id="saveNoticeText"></small></div>
+ <div class="save-notice-actions" id="saveNoticeActions" hidden><button class="secondary" id="reviewBackgroundSave" type="button">Periksa data</button><button class="primary" id="retryBackgroundSave" type="button">Coba lagi</button><button class="secondary" id="reopenBackgroundSave" type="button" hidden>Buka draft</button></div>
+</div>
+
 <section id="dashboard" class="page">
 <div class="heading"><div><p class="eyebrow">Ringkasan</p><h1>Pengeluaran</h1></div><span id="status" class="status">Terhubung</span></div>
 <div class="period panel">

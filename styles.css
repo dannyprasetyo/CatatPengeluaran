@@ -488,3 +488,11 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 #stagingActivation,#stagingInfo{display:grid;gap:12px}.stage-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:.85rem;padding:10px 0;border-bottom:1px solid var(--line)}.stage-row span{color:var(--muted)}.stage-row strong{text-align:right;overflow-wrap:anywhere}#stageError{color:var(--feedback-error)}
 
 #stageConflictList:empty{display:none}.stage-conflict{display:grid;gap:8px;border:1px solid var(--line);border-radius:14px;padding:12px;margin:6px 0}.stage-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}.stage-actions button{font-size:.8rem;white-space:normal}
+
+/* Background save acknowledgement, distinct from confirmed success. */
+.save-notice{border:1px solid var(--line);border-radius:16px;background:var(--control);padding:13px 15px;margin-bottom:14px;display:grid;gap:10px;color:var(--text)}
+.save-notice-copy{display:grid;gap:4px}.save-notice-copy strong{color:var(--accent);font-size:.9rem}.save-notice-copy small{line-height:1.5}
+.save-notice:not(.save-uncertain) .save-notice-copy strong::before{content:"";display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;margin-right:9px;vertical-align:-2px;animation:spin .8s linear infinite}
+.save-notice.save-uncertain .save-notice-copy strong{color:var(--feedback-error)}
+.save-notice-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.save-notice-actions button{font-size:.8rem;min-height:42px}
+#toast.pending,:root[data-theme="dark"] #toast.pending{background:var(--control);color:var(--text);border:1px solid var(--line)}

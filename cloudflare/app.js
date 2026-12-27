@@ -1,5 +1,5 @@
 import {ICON_OPTIONS,defaultCategoryIcon,isCategoryIcon} from './category-icons.js';
-import {today,monthLabel,humanDate,rangeFor,inRange,sum,groupBy,trend,comparableRange,countDays,rupiah,parseRows,rowValues,validDate} from './model.js';
+import {today,monthLabel,humanDate,rangeFor,inRange,sum,groupBy,trend,comparableRange,countDays,rupiah,parseRows,rowValues,validDate,sameRow} from './model.js';
 import {BrowserSheets,requestApi,applyCommittedChange} from './browser-sheets.js';
 const $=s=>document.getElementById(s);
 const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
@@ -7,16 +7,16 @@ const set=(id,v)=>$(id).textContent=v;
 const colors=Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')');
 
 let api=null, authPending=false, historyMonthKey='', historySelection='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false, needsSync=false;
-let referenceCats=[],historyCategory='',userScope='',historyUserScope='',draftId=null;
+let referenceCats=[],historyCategory='',userScope='',historyUserScope='',draftId=null,saveJob=null;
 const scopeItems=(scope=userScope)=>items.filter(t=>scope===''||t.createdBy===(scope==='self'?api?.me?.name:scope.slice(5)));
 const canEdit=t=>!api?.multiuser||api.me.role==='admin'||t.createdBy===api.me.name;
 let activeCategory=null, activeTrend=null, categoryRange=null, categoryShown=40, activeDetail=null, homeScroll=0;
-function toast(msg,error=false){clearTimeout(timer);const box=$('toast');box.textContent=msg;box.className=error?'error':'';box.hidden=false;if($('editor').open){$('formFeedback').textContent=msg;$('formFeedback').hidden=false;$('formFeedback').style.color=error?'var(--feedback-error)':'var(--feedback-success)'}timer=setTimeout(()=>box.hidden=true,6500)}
+function toast(msg,error=false,pending=false){clearTimeout(timer);const box=$('toast');box.textContent=msg;box.className=error?'error':pending?'pending':'';box.hidden=false;if($('editor').open){$('formFeedback').textContent=msg;$('formFeedback').hidden=false;$('formFeedback').style.color=error?'var(--feedback-error)':'var(--feedback-success)'}if(!pending)timer=setTimeout(()=>box.hidden=true,6500)}
 function busy(value,label='Memuat…',overlay=true){working=value;$('busy').hidden=!value||!overlay;set('busyText',label);if($('editor').open&&value){$('formFeedback').textContent=label;$('formFeedback').hidden=false;$('formFeedback').style.color='var(--accent)'}['sync','save','delete','add','disconnect','closeEditor','connectGoogle','retryConnection','addCategory','newCategory','toggleCategoryIcons'].forEach(id=>$(id).disabled=value);$('transactionForm').querySelectorAll('input,select,textarea,.chip').forEach(n=>n.disabled=value);set('save',value&&$('editor').open&&!overlay?'Menyimpan…':'Simpan transaksi')}
 function connected(v){$('connection').hidden=v;$('workspace').hidden=!v;$('nav').hidden=!v;$('add').hidden=!v;$('sync').hidden=!v}
 connected(false);
 function fail(err){if(err.status===401){clearWorkspace();toast('Sesi Google telah berakhir. Masuk kembali.',true)}else toast(err.message||'Terjadi kesalahan.',true)}
-function clearWorkspace(){clearTimeout(stageRefreshTimer);refreshGeneration++;clearCategoryDrilldown();api=null;referenceCats=[];items=[];skipped=0;edit=null;connected(false);if($('editor').open)$('editor').close();$('amount').value='';$('detail').value='';$('category').value='';$('account').value='';['latest','historyList','categoriesChart','trend','comparisonBars','categoryList','quickCats','accountOptions'].forEach(id=>$(id).replaceChildren());set('total','Rp 0');set('topCat','—');set('topAmount','Rp 0');set('dailyAvg','Rp 0');set('compare','—');set('compareDetail','');set('avg','Rp 0');set('count','0');set('days','');set('periodLabel','');set('historyCount','');historyMonthKey='';historySelection='';historyCategory='';userScope=historyUserScope='';$('memberList').replaceChildren();setHistoryFilter(false);shown=40;set('connectionInfo','');set('referenceCount','Daftar kategori transaksi');set('categoryCount','0 kategori');set('insightPeriod','');$('search').value='';$('newCategory').value='';resetIconPicker();go('dashboard')}
+function clearWorkspace(){saveJob=null;renderSaveNotice();clearTimeout(stageRefreshTimer);refreshGeneration++;clearCategoryDrilldown();api=null;referenceCats=[];items=[];skipped=0;edit=null;connected(false);if($('editor').open)$('editor').close();$('amount').value='';$('detail').value='';$('category').value='';$('account').value='';['latest','historyList','categoriesChart','trend','comparisonBars','categoryList','quickCats','accountOptions'].forEach(id=>$(id).replaceChildren());set('total','Rp 0');set('topCat','—');set('topAmount','Rp 0');set('dailyAvg','Rp 0');set('compare','—');set('compareDetail','');set('avg','Rp 0');set('count','0');set('days','');set('periodLabel','');set('historyCount','');historyMonthKey='';historySelection='';historyCategory='';userScope=historyUserScope='';$('memberList').replaceChildren();setHistoryFilter(false);shown=40;set('connectionInfo','');set('referenceCount','Daftar kategori transaksi');set('categoryCount','0 kategori');set('insightPeriod','');$('search').value='';$('newCategory').value='';resetIconPicker();go('dashboard')}
 
 async function restoreSession(){
  if(working||authPending)return;
@@ -27,11 +27,11 @@ async function restoreSession(){
 }
 $('setup').onsubmit=e=>{e.preventDefault();if(working||authPending)return;authPending=true;window.location.assign('./auth/login')};
 $('retryConnection').onclick=restoreSession;
-function ensureWriteSession(){if(needsSync){toast('Tekan Sinkronisasi untuk memastikan data terbaru sebelum mengubah transaksi.',true);return false}return !!api}
+function ensureWriteSession(){if(saveJob){toast('Periksa penyimpanan yang belum terkonfirmasi terlebih dahulu.',true);return false}if(needsSync){toast('Tekan Sinkronisasi untuk memastikan data terbaru sebelum mengubah transaksi.',true);return false}return !!api}
 async function load(data=null){refreshGeneration++;const raw=data?.rows?api.apply(data):await api.read();const p=parseRows(raw,11,api.multiuser?7:6);items=p.items.map(t=>{const identity=api.staging?.active?api.identities[t.row-11]:null;return identity?{...t,...identity,row:Number.isSafeInteger(identity.seq)?identity.seq+10:t.row}:t});referenceCats=api.categories;skipped=p.skipped;needsSync=false;refresh();set('connectionInfo',api.meta.title+' • '+api.meta.tableName+' • '+items.length+' transaksi terbaca.');set('status',skipped?skipped+' baris dilewati':'Terhubung');$('status').classList.toggle('warn',!!skipped);renderStaging()}
-async function sync(){if(working||authPending)return;if(!api)return;busy(true,'Sinkronisasi…');try{await load();toast(skipped?'Data diperbarui; '+skipped+' baris tidak valid dilewati.':'Data diperbarui.')}catch(err){fail(err)}finally{busy(false)}}
+async function sync(){if(working||authPending)return;if(!api)return;if(saveJob){await reviewBackgroundSave();return;}busy(true,'Sinkronisasi…');try{await load();toast(skipped?'Data diperbarui; '+skipped+' baris tidak valid dilewati.':'Data diperbarui.')}catch(err){fail(err)}finally{busy(false)}}
 $('sync').onclick=sync;
-$('disconnect').onclick=async()=>{if(working||!confirm('Keluar dari aplikasi? Catatan yang sudah tersimpan tetap aman.'))return;busy(true,'Mengakhiri sesi…');try{await requestApi('./auth/logout',{method:'POST'});clearWorkspace();toast('Berhasil keluar.')}catch(err){fail(err)}finally{busy(false)}};
+$('disconnect').onclick=async()=>{if(saveJob){toast('Periksa penyimpanan yang belum terkonfirmasi sebelum keluar.',true);return}if(working||!confirm('Keluar dari aplikasi? Catatan yang sudah tersimpan tetap aman.'))return;busy(true,'Mengakhiri sesi…');try{await requestApi('./auth/logout',{method:'POST'});clearWorkspace();toast('Berhasil keluar.')}catch(err){fail(err)}finally{busy(false)}};
 const syncTime=value=>value?new Intl.DateTimeFormat('id-ID',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Jakarta'}).format(new Date(value))+' WIB':'Belum ada';
 function renderStaging(){
  const stage=api?.staging||{},admin=api?.me?.role==='admin';
@@ -69,6 +69,7 @@ $('activateStaging').onclick=async()=>{
  try{await requestApi('./api/staging/activate',{method:'POST'});await load();toast('Penyimpanan cepat aktif.')}catch(e){fail(e)}finally{busy(false)}
 };
 $('syncStaging').onclick=async()=>{
+ if(saveJob){if(!working)await reviewBackgroundSave();return}
  if(working||!api?.staging?.active)return;
  busy(true,'Sinkronisasi ke Google Sheets…');
  try{const r=await requestApi('./api/staging/sync',{method:'POST'});await load();toast(r.ok?'Sinkronisasi selesai.':'Sinkronisasi belum tuntas. Lihat status di Pengaturan.',!r.ok)}catch(e){fail(e)}finally{busy(false)}
@@ -297,43 +298,129 @@ $('search').addEventListener('input',()=>{setHistoryFilter(false);shown=40;rende
 $('more').onclick=()=>{shown+=40;renderHistory()};
 $('clearFilters').onclick=()=>{$('search').value='';historyCategory='';historyUserScope='';historySelection=today().slice(0,7);shown=40;setHistoryFilter(false);renderHistory()};
 function refresh(){if($('transactionDetail').open)$('transactionDetail').close();updateCats();renderUserFields();renderDash();renderHistory();if(page==='categoryDetail')renderCategoryDetail()}
-function openEditor(t=null){if(!api||working||authPending||t&&!canEdit(t))return;if(!t&&!referenceCats.length){if(api.me.role==='admin')go('categories');toast('Kategori belum tersedia. Hubungi admin.',true);return}edit=t;draftId=t?null:crypto.randomUUID();$('formFeedback').hidden=true;set('editorTitle',t?'Edit transaksi':'Tambah transaksi');$('delete').hidden=!t;$('amount').value=t?new Intl.NumberFormat('id-ID').format(t.amount):'';setCategoryOptions(t?.category||'');$('date').value=t?.date||today();$('account').value=t?.account||'';$('detail').value=t?.detail||'';set('monthPreview','Periode otomatis: '+monthLabel($('date').value));let popular=[...new Set(items.map(t=>t.category).filter(c=>referenceCats.includes(c)))].slice(0,6);$('quickCats').replaceChildren(...popular.map(c=>{const b=el('button','chip',categoryLabel(c));b.type='button';b.onclick=()=>{$('category').value=c};return b}));$('editor').showModal();$('amount').focus()}
+function openEditor(t=null){if(saveJob){toast('Masih ada penyimpanan yang perlu dikonfirmasi.',true);return}if(!api||working||authPending||t&&!canEdit(t))return;if(!t&&!referenceCats.length){if(api.me.role==='admin')go('categories');toast('Kategori belum tersedia. Hubungi admin.',true);return}edit=t;draftId=t?null:crypto.randomUUID();$('formFeedback').hidden=true;set('editorTitle',t?'Edit transaksi':'Tambah transaksi');$('delete').hidden=!t;$('amount').value=t?new Intl.NumberFormat('id-ID').format(t.amount):'';setCategoryOptions(t?.category||'');$('date').value=t?.date||today();$('account').value=t?.account||'';$('detail').value=t?.detail||'';set('monthPreview','Periode otomatis: '+monthLabel($('date').value));let popular=[...new Set(items.map(t=>t.category).filter(c=>referenceCats.includes(c)))].slice(0,6);$('quickCats').replaceChildren(...popular.map(c=>{const b=el('button','chip',categoryLabel(c));b.type='button';b.onclick=()=>{$('category').value=c};return b}));$('editor').showModal();$('amount').focus()}
 $('add').onclick=()=>openEditor();$('closeEditor').onclick=()=>{if(!working)$('editor').close()};$('editor').addEventListener('cancel',e=>{if(working)e.preventDefault()});$('date').onchange=()=>set('monthPreview',validDate($('date').value)?'Periode otomatis: '+monthLabel($('date').value):'');
 $('amount').addEventListener('input',e=>{const raw=e.target.value.replace(/\./g,'');if(/^\d*$/.test(raw))e.target.value=raw.replace(/\B(?=(\d{3})+(?!\d))/g,'.');else toast('Masukkan angka Rupiah tanpa tanda negatif atau desimal.',true)});
 function writeError(e){if(e.status===401){fail(e);return}toast('Belum dapat memastikan penyimpanan: '+e.message+' Periksa riwayat dan muat ulang sebelum mengulang.',true)}
-async function mutate(action,success){
- const fast=!!api?.staging?.active;needsSync=true;refreshGeneration++;
- clearTimeout(stageRefreshTimer);
- busy(true,fast?'Menyimpan…':'Menyimpan ke Google Sheets…',!fast);
- if(fast&&!$('editor').open)toast('Memproses perubahan…');
+// A background job stays in memory until confirmed or reviewed. Success is never shown before D1 acknowledges.
+function renderSaveNotice(){
+ const notice=$('saveNotice');notice.hidden=!saveJob;
+ if(!saveJob)return;
+ const uncertain=saveJob.status==='uncertain';
+ notice.classList.toggle('save-uncertain',uncertain);
+ set('saveNoticeTitle',uncertain?'Penyimpanan belum terkonfirmasi':'Sedang menyimpan…');
+ set('saveNoticeText',uncertain?'Periksa data atau coba lagi dengan transaksi yang sama.': 'Proses berlangsung di latar belakang. Jangan tutup aplikasi sebelum selesai.');
+ $('saveNoticeActions').hidden=!uncertain;
+ $('retryBackgroundSave').disabled=working;
+ $('reviewBackgroundSave').disabled=working;
+ $('reopenBackgroundSave').hidden=!uncertain||!saveJob.reviewed||!saveJob.hadEditor||saveJob.kind==='delete';
+ $('reopenBackgroundSave').disabled=working;
+}
+function updateAfterCommit(){
  try{
-  const result=await action();
-  if(fast&&result?.ok&&result.change){
-   // The server has committed in D1; no second network request on the save path.
-   const merged=applyCommittedChange(items,result.change);
-   items=merged.items;
+  updateCats();renderUserFields();renderDash();if(page==='history')renderHistory();if(page==='categoryDetail')renderCategoryDetail();
+  set('connectionInfo',api.meta.title+' • '+api.meta.tableName+' • '+items.length+' transaksi terbaca.');renderStaging();
+ }catch{/* D1 already committed; the view is refreshed in the background. */}
+ queueStageRefresh();
+}
+function jobExpected(job){return job.kind==='delete'?null:[...job.values,job.kind==='add'?job.actor:job.target.createdBy]}
+function jobId(job){return job.kind==='add'?job.id:job.target.id}
+function jobMatches(job,actual){const expected=jobExpected(job);return expected===null?actual===null:Array.isArray(actual)&&sameRow(actual,expected,7)}
+function finishBackgroundSave(job){
+ if(saveJob!==job)return;
+ saveJob=null;needsSync=false;edit=null;draftId=null;renderSaveNotice();busy(false);
+ toast(job.success+' Sinkronisasi otomatis.');updateAfterCommit();
+}
+function sendBackgroundSave(kind,target,values,id,success){
+ if(working||saveJob||!api?.staging?.active)return;
+ // Capture the submitted values and UUID before closing the form.
+ const job={kind,target,values:values?[...values]:null,id,success,client:api,actor:api.me.name,hadEditor:$('editor').open,status:'sending'};
+ saveJob=job;runBackgroundSave(job);
+}
+async function runBackgroundSave(job){
+ if(saveJob!==job||api!==job.client||working)return;
+ if(!api.staging?.active){toast('Penyimpanan D1 belum aktif. Jangan kirim ulang sebelum memeriksa konfigurasi.',true);return}
+ const priorUncertain=job.status==='uncertain';
+ job.reviewed=false;job.status='sending';needsSync=true;refreshGeneration++;
+ clearTimeout(stageRefreshTimer);
+ // Close immediately, without waiting on fetch or the D1 database.
+ if($('editor').open)$('editor').close();
+ busy(true,'Menyimpan…',false);renderSaveNotice();
+ toast('Sedang menyimpan di latar belakang…',false,true);
+ try{
+  const result=await (job.kind==='add'?job.client.add(job.values,job.id):job.kind==='edit'?job.client.edit(job.target,job.values):job.client.remove(job.target));
+  if(saveJob!==job||api!==job.client)return;
+  if(result?.ok&&result.change){
+   if(result.change.id!==jobId(job)||!jobMatches(job,result.change.data))throw new Error('Konfirmasi transaksi tidak sesuai.');
+   const merged=applyCommittedChange(items,result.change);items=merged.items;
    api.staging.pending=Math.max(0,(api.staging.pending||0)+merged.pendingDelta);
-   needsSync=false;$('editor').close();edit=null;busy(false);
-   toast(success+' Sinkronisasi otomatis.');
-   try{
-    updateCats();renderUserFields();renderDash();if(page==='history')renderHistory();if(page==='categoryDetail')renderCategoryDetail();
-    set('connectionInfo',api.meta.title+' • '+api.meta.tableName+' • '+items.length+' transaksi terbaca.');renderStaging();
-   }catch{/* D1 already committed; refresh the view in background. */}
-   queueStageRefresh();return;
+  }else{
+   // Compatibility with older server snapshots.
+   await load(result);
+   if(!api.staging?.active||!jobMatches(job,items.find(t=>t.id===jobId(job))?.raw??null))throw new Error('Konfirmasi transaksi tidak sesuai.');
   }
-  // Compatibility for older server versions and accounts not yet activated.
-  $('editor').close();edit=null;
-  try{await load(result);toast(api?.staging?.active?success+' Sinkronisasi otomatis.':success)}
+  finishBackgroundSave(job);
+ }catch(e){
+  if(saveJob!==job||api!==job.client)return;
+  if(e.status===401){fail(e);toast('Sesi berakhir. Masuk kembali dan periksa riwayat sebelum mengulang transaksi.',true);return}
+  busy(false);
+  if(e.status===400&&job.hadEditor&&!priorUncertain){
+   // Explicit validation failure: restore the untouched submitted form for correction.
+   saveJob=null;needsSync=false;renderSaveNotice();$('editor').showModal();toast(e.message,true);return;
+  }
+  job.status='uncertain';renderSaveNotice();
+  toast('Penyimpanan belum terkonfirmasi. Periksa data atau coba lagi.',true);
+ }finally{if(saveJob===job||!saveJob){busy(false);renderSaveNotice()}}
+}
+async function reviewBackgroundSave(){
+ const job=saveJob;if(!job||working||job.status!=='uncertain'||api!==job.client)return;
+ busy(true,'Memeriksa transaksi…',false);renderSaveNotice();
+ try{
+  await load();
+  if(saveJob!==job||api!==job.client)return;
+  if(!api.staging?.active)throw new Error('Penyimpanan D1 tidak aktif.');
+  const current=items.find(t=>t.id===jobId(job));
+  if(jobMatches(job,current?.raw??null)){
+   finishBackgroundSave(job);return;
+  }
+  if(job.kind==='add'&&!current){
+   // Reuse the UUID even if the original response was lost or the request was delayed.
+   needsSync=true;job.reviewed=true;toast('Belum ditemukan di D1. Coba lagi atau buka draft.');return;
+  }
+  if(job.kind!=='add'&&current&&current.rev===job.target.rev&&sameRow(current.raw,job.target.raw,7)){
+   needsSync=true;job.reviewed=true;toast('Perubahan belum diterapkan. Tekan Coba lagi.');return;
+  }
+  // The row was independently modified or the ID is already occupied. Never overwrite newer data.
+  saveJob=null;needsSync=false;edit=null;draftId=null;renderSaveNotice();toast('Data telah berubah. Silakan periksa riwayat sebelum mencatat ulang.',true);
+ }catch(e){
+  if(e.status===401)fail(e);else{needsSync=true;toast('Pemeriksaan belum berhasil. Periksa koneksi dan coba lagi.',true)}
+ }finally{busy(false);renderSaveNotice()}
+}
+$('retryBackgroundSave').onclick=()=>{if(saveJob?.status==='uncertain')runBackgroundSave(saveJob)};
+$('reviewBackgroundSave').onclick=reviewBackgroundSave;
+$('reopenBackgroundSave').onclick=()=>{
+ const job=saveJob;if(working||!job?.reviewed||!job.hadEditor||job.kind==='delete')return;
+ // Continue using the same UUID / revision, also if a delayed request eventually arrives.
+ saveJob=null;needsSync=false;edit=job.target;draftId=job.id;renderSaveNotice();
+ $('editor').showModal();toast('Draft dibuka kembali.');
+};
+window.addEventListener('beforeunload',e=>{if(saveJob){e.preventDefault();e.returnValue=''}});
+async function mutate(action,success){
+ needsSync=true;refreshGeneration++;clearTimeout(stageRefreshTimer);
+ busy(true,'Menyimpan ke Google Sheets…');
+ try{
+  const result=await action();$('editor').close();edit=null;
+  try{await load(result);toast(success)}
   catch(e){toast('Perubahan dikirim, tetapi data terbaru belum dapat diverifikasi. Tekan Sinkronisasi sebelum melanjutkan.',true);if(e.status===401)clearWorkspace()}
  }catch(e){writeError(e)}finally{busy(false)}
 }
-$('transactionForm').onsubmit=e=>{e.preventDefault();if(working||authPending||!api)return;let values;try{const selected=$('category').value;if(!referenceCats.includes(selected)&&!(edit&&edit.raw[1]===selected))throw new Error('Pilih kategori dari Referensi Data.');const a=$('amount').value.replace(/\./g,'');if(!/^\d+$/.test(a))throw new Error('Nominal harus angka Rupiah positif.');values=rowValues({amount:Number(a),date:$('date').value,category:$('category').value,account:$('account').value,detail:$('detail').value})}catch(err){toast(err.message,true);return}if(!ensureWriteSession())return;const target=edit;mutate(()=>target?api.edit(target,values):api.add(values,draftId),target?'Perubahan disimpan.':'Transaksi tersimpan.')};
-function deleteTransaction(t){if(working||authPending||!t||!api||!canEdit(t))return;if(!ensureWriteSession())return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? '+(api.staging?.active?'Data akan dihapus dari Google Sheets saat sinkronisasi.':'Baris transaksi akan dihapus dari tabel Google Sheets.')))mutate(()=>api.remove(t),'Transaksi dihapus.')}
+$('transactionForm').onsubmit=e=>{e.preventDefault();if(working||authPending||!api)return;let values;try{const selected=$('category').value;if(!referenceCats.includes(selected)&&!(edit&&edit.raw[1]===selected))throw new Error('Pilih kategori dari Referensi Data.');const a=$('amount').value.replace(/\./g,'');if(!/^\d+$/.test(a))throw new Error('Nominal harus angka Rupiah positif.');values=rowValues({amount:Number(a),date:$('date').value,category:$('category').value,account:$('account').value,detail:$('detail').value})}catch(err){toast(err.message,true);return}if(!ensureWriteSession())return;const target=edit,id=draftId,success=target?'Perubahan disimpan.':'Transaksi tersimpan.';if(api.staging?.active)sendBackgroundSave(target?'edit':'add',target,values,id,success);else mutate(()=>target?api.edit(target,values):api.add(values,id),success)};
+function deleteTransaction(t){if(working||authPending||!t||!api||!canEdit(t))return;if(!ensureWriteSession())return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? '+(api.staging?.active?'Data akan dihapus dari Google Sheets saat sinkronisasi.':'Baris transaksi akan dihapus dari tabel Google Sheets.'))){if(api.staging?.active)sendBackgroundSave('delete',t,null,null,'Transaksi dihapus.');else mutate(()=>api.remove(t),'Transaksi dihapus.')}}
 $('delete').onclick=()=>deleteTransaction(edit);
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}};window.addEventListener('appinstalled',()=>{$('install').hidden=true});
 window.addEventListener('offline',()=>{if(api){set('status','Offline');$('status').classList.add('warn')}toast('Tidak ada internet. Penyimpanan membutuhkan koneksi.',true)});window.addEventListener('online',()=>{if(api){set('status','Perlu sinkronisasi');$('status').classList.add('warn')}});
 let lastStageRefresh=0,refreshGeneration=0,stageRefreshTimer,stageRefreshInFlight=false;
-function mayRefreshStage(){return !!api?.staging?.active&&!working&&!needsSync&&!document.hidden&&!$('editor').open&&!$('transactionDetail').open}
+function mayRefreshStage(){return !!api?.staging?.active&&!saveJob&&!working&&!needsSync&&!document.hidden&&!$('editor').open&&!$('transactionDetail').open}
 function queueStageRefresh(delay=2500){
  clearTimeout(stageRefreshTimer);
  stageRefreshTimer=setTimeout(()=>{
