@@ -18,7 +18,22 @@ export function rangeFor(kind,now=today(),customStart='',customEnd='',items=[]){
 export function inRange(items,r){return r.valid?items.filter(t=>t.date>=r.start&&t.date<=r.end):[]}
 export const sum=items=>items.reduce((a,b)=>a+b.amount,0);
 export function groupBy(items,key){const out=new Map();for(const t of items){const k=key(t);out.set(k,(out.get(k)||0)+t.amount)}return Array.from(out,([name,value])=>({name,value})).sort((a,b)=>b.value-a.value||a.name.localeCompare(b.name))}
-export function trend(items,range){if(!range.valid)return [];const isMonth=countDays(range.start,range.end)>45;const grouped=groupBy(items,t=>isMonth?t.date.slice(0,7):t.date);const map=new Map(grouped.map(g=>[g.name,g.value]));let results=[];if(isMonth){let d=dt(range.start.slice(0,7)+'-01');while(iso(d)<=range.end&&results.length<1200){const key=iso(d).slice(0,7);results.push({name:monthLabel(key+'-01'),value:map.get(key)||0});d=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1))}}else for(let s=range.start;s<=range.end;s=plus(s,1))results.push({name:humanDate(s),value:map.get(s)||0});return results}
+export function trend(items,range){
+ if(!range.valid)return [];
+ const isMonth=countDays(range.start,range.end)>45;
+ const grouped=groupBy(inRange(items,range),t=>isMonth?t.date.slice(0,7):t.date);
+ const map=new Map(grouped.map(g=>[g.name,g.value]));let results=[];
+ if(isMonth){
+  let d=dt(range.start.slice(0,7)+'-01');
+  while(iso(d)<=range.end&&results.length<1200){
+   const monthStart=iso(d),key=monthStart.slice(0,7);
+   const monthEnd=iso(new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)));
+   results.push({name:monthLabel(monthStart),value:map.get(key)||0,start:monthStart<range.start?range.start:monthStart,end:monthEnd>range.end?range.end:monthEnd});
+   d=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1));
+  }
+ }else for(let s=range.start;s<=range.end;s=plus(s,1))results.push({name:humanDate(s),value:map.get(s)||0,start:s,end:s});
+ return results
+}
 export function comparableRange(kind,range,now=today()){if(!range.valid||kind==='all')return null;let effective=range.end>now&&range.start<=now?now:range.end;const length=countDays(range.start,effective);let start,end;if(kind==='month'||kind==='year'){const d=dt(range.start);start=iso(new Date(Date.UTC(d.getUTCFullYear()-(kind==='year'?1:0),d.getUTCMonth()-(kind==='month'?1:0),1)));const max=kind==='year'?start.slice(0,4)+'-12-31':iso(new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),0)));end=length?plus(start,length-1):start;if(end>max)end=max}else{start=plus(range.start,-length);end=plus(range.start,-1)}return {start,end,valid:true,currentEnd:effective}}
 export function rowValues(input){const date=input.date,category=String(input.category??'').trim(),detail=String(input.detail??'').trim(),account=String(input.account??'').trim(),amount=Number(input.amount);if(!validDate(date)||!category||category.length>100||detail.length>500||account.length>100||!Number.isSafeInteger(amount)||amount<=0)throw new Error('Periksa tanggal, kategori dan nominal (Rupiah bulat lebih dari nol).');return [serial(date),category,detail,amount,account,monthLabel(date)]}
 export function sameRow(a,b){return Array.from({length:6},(_,i)=>a[i]??'').every((v,i)=>v===(b[i]??''))}
