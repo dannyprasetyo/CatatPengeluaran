@@ -7,7 +7,8 @@ export async function requestApi(path,{method='GET',body}={}){
  return data
 }
 export class BrowserSheets{
- async read(){const data=await requestApi('./api/transactions');if(!Array.isArray(data.rows)||!data.meta)throw new Error('Respons server tidak valid.');this.meta=data.meta;return data.rows}
+ async read(){const data=await requestApi('./api/transactions');if(!Array.isArray(data.rows)||!data.meta)throw new Error('Respons server tidak valid.');if(!Array.isArray(data.categories)||!data.categories.every(x=>typeof x==='string'))throw new Error('Referensi kategori belum tersedia. Muat ulang aplikasi.');this.categories=data.categories;this.meta=data.meta;return data.rows}
+ async changeCategory(name,method){const data=await requestApi('./api/categories',{method,body:{name}});if(!Array.isArray(data.categories))throw new Error('Respons referensi tidak valid.');this.categories=data.categories;return data.categories}
  add(values){return requestApi('./api/transactions',{method:'POST',body:{values}})}
  edit(t,values){return requestApi('./api/transactions',{method:'PATCH',body:{target:{row:t.row,raw:t.raw},values}})}
  remove(t){return requestApi('./api/transactions',{method:'DELETE',body:{target:{row:t.row,raw:t.raw}}})}
