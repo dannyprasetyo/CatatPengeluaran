@@ -1,4 +1,4 @@
-const CACHE='catat-shell-v7';
+const CACHE='catat-shell-v8';
 const ASSETS=['./','./index.html','./styles.css','./app.js','./model.js','./sheets.js','./manifest.webmanifest','./icons/catkeu-192.png','./icons/catkeu-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(p=>new Request(p,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('catat-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

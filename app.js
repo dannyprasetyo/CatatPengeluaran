@@ -11,7 +11,7 @@ try{if(localStorage.getItem(THEME_KEY)==='dark')currentTheme='dark'}catch{}
 function applyTheme(theme,persist=false){
  currentTheme=theme==='dark'?'dark':'light';
  document.documentElement.dataset.theme=currentTheme;
- document.querySelector('meta[name="theme-color"]').content=currentTheme==='dark'?'#101421':'#f5f7fc';
+ document.querySelector('meta[name="theme-color"]').content=currentTheme==='dark'?'#0b191b':'#f2f8f7';
  $('darkMode')?.setAttribute('aria-checked',String(currentTheme==='dark'));
  if(persist){try{localStorage.setItem(THEME_KEY,currentTheme)}catch{}}
 }
