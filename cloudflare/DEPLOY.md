@@ -45,3 +45,5 @@ Foto diproses dan diverifikasi saat dipilih, sebelum menyimpan formulir. Pratinj
 Android: jika Photo Picker menghasilkan file yang tidak dapat dibaca (NotReadableError), gunakan **Pilih dari File Saya** (pemilih dokumen umum tanpa filter MIME), dengan foto yang sudah berada di penyimpanan lokal HP. Pilihan ini tetap melakukan validasi tipe dan ukuran foto sebelum upload.
 
 Foto tersimpan kini ditampilkan di Detail dan Edit; ketuk untuk membuka penampil layar penuh dalam CatKeu (tombol +, −, atur ulang zoom). Tidak ada tab baru atau perubahan terhadap transaksi. Gambar yang telah dimuat disimpan sementara di memori sesi (maks. 8), bukan cache permanen.
+
+Navigasi Back Android menutup tampilan teratas (foto, kalender/dropdown, edit, detail, filter), lalu kembali ke halaman induk dengan posisi scroll. Kalender tanggal transaksi dan filter khusus mengikuti tema aktif. Deskripsi transaksi wajib berisi teks untuk tambah/edit, divalidasi juga pada Worker; baris lama tanpa deskripsi tetap terbaca dan tidak diubah otomatis. Tes: node cloudflare/build.mjs && node cloudflare/test-navigation-calendar.mjs.
