@@ -19,6 +19,7 @@
   "observability": {
     "enabled": false
   },
+  "triggers": { "crons": ["0 * * * *"] },
   "workers_dev": true,
   "preview_urls": false,
   "keep_vars": true,

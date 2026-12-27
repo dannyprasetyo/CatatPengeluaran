@@ -483,3 +483,8 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .category-icon-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(43px,1fr));gap:7px;max-height:265px;overflow:auto;padding:5px 3px;scrollbar-width:thin;overscroll-behavior:contain}
 .category-icon-option{min-height:44px;display:grid;place-items:center;background:var(--control);color:var(--text);border:1px solid var(--line);border-radius:11px;font-size:1.35rem;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
 .category-icon-option[aria-pressed="true"]{border:2px solid var(--accent);background:var(--soft);box-shadow:0 0 0 1px var(--accent)}
+
+/* D1 sync status, inherits skin and dark mode. */
+#stagingActivation,#stagingInfo{display:grid;gap:12px}.stage-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:.85rem;padding:10px 0;border-bottom:1px solid var(--line)}.stage-row span{color:var(--muted)}.stage-row strong{text-align:right;overflow-wrap:anywhere}#stageError{color:var(--feedback-error)}
+
+#stageConflictList:empty{display:none}.stage-conflict{display:grid;gap:8px;border:1px solid var(--line);border-radius:14px;padding:12px;margin:6px 0}.stage-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}.stage-actions button{font-size:.8rem;white-space:normal}

@@ -7,7 +7,7 @@ const set=(id,v)=>$(id).textContent=v;
 const colors=Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')');
 
 let api=null, authPending=false, historyMonthKey='', historySelection='', items=[], skipped=0, edit=null, page='dashboard', shown=40, timer, installPrompt, working=false, needsSync=false;
-let referenceCats=[],historyCategory='',userScope='',historyUserScope='';
+let referenceCats=[],historyCategory='',userScope='',historyUserScope='',draftId=null;
 const scopeItems=(scope=userScope)=>items.filter(t=>scope===''||t.createdBy===(scope==='self'?api?.me?.name:scope.slice(5)));
 const canEdit=t=>!api?.multiuser||api.me.role==='admin'||t.createdBy===api.me.name;
 let activeCategory=null, activeTrend=null, categoryRange=null, categoryShown=40, activeDetail=null, homeScroll=0;
@@ -28,10 +28,51 @@ async function restoreSession(){
 $('setup').onsubmit=e=>{e.preventDefault();if(working||authPending)return;authPending=true;window.location.assign('./auth/login')};
 $('retryConnection').onclick=restoreSession;
 function ensureWriteSession(){if(needsSync){toast('Tekan Sinkronisasi untuk memastikan data terbaru sebelum mengubah transaksi.',true);return false}return !!api}
-async function load(){const raw=await api.read();const p=parseRows(raw,11,api.multiuser?7:6);items=p.items;referenceCats=api.categories;skipped=p.skipped;needsSync=false;refresh();set('connectionInfo',api.meta.title+' • '+api.meta.tableName+' • '+items.length+' transaksi terbaca.');set('status',skipped?skipped+' baris dilewati':'Terhubung');$('status').classList.toggle('warn',!!skipped)}
+async function load(data=null){refreshGeneration++;const raw=data?.rows?api.apply(data):await api.read();const p=parseRows(raw,11,api.multiuser?7:6);items=p.items.map(t=>({...t,...(api.staging?.active?api.identities[t.row-11]:{})}));referenceCats=api.categories;skipped=p.skipped;needsSync=false;refresh();set('connectionInfo',api.meta.title+' • '+api.meta.tableName+' • '+items.length+' transaksi terbaca.');set('status',skipped?skipped+' baris dilewati':'Terhubung');$('status').classList.toggle('warn',!!skipped);renderStaging()}
 async function sync(){if(working||authPending)return;if(!api)return;busy(true,'Sinkronisasi…');try{await load();toast(skipped?'Data diperbarui; '+skipped+' baris tidak valid dilewati.':'Data diperbarui.')}catch(err){fail(err)}finally{busy(false)}}
 $('sync').onclick=sync;
-$('disconnect').onclick=async()=>{if(working||!confirm('Keluar dari aplikasi? Data di Google Sheets tetap aman.'))return;busy(true,'Mengakhiri sesi…');try{await requestApi('./auth/logout',{method:'POST'});clearWorkspace();toast('Berhasil keluar.')}catch(err){fail(err)}finally{busy(false)}};
+$('disconnect').onclick=async()=>{if(working||!confirm('Keluar dari aplikasi? Catatan yang sudah tersimpan tetap aman.'))return;busy(true,'Mengakhiri sesi…');try{await requestApi('./auth/logout',{method:'POST'});clearWorkspace();toast('Berhasil keluar.')}catch(err){fail(err)}finally{busy(false)}};
+const syncTime=value=>value?new Intl.DateTimeFormat('id-ID',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Jakarta'}).format(new Date(value))+' WIB':'Belum ada';
+function renderStaging(){
+ const stage=api?.staging||{},admin=api?.me?.role==='admin';
+ $('stagingPanel').hidden=!api?.multiuser;
+ $('stagingActivation').hidden=!!stage.active||!admin;
+ $('stagingInfo').hidden=!stage.active;
+ $('stagingInactive').hidden=!!stage.active||admin;
+ $('syncStaging').hidden=!admin;
+ if(!stage.active)return;
+ set('stagePending',String(stage.pending||0));set('stageConflicts',String(stage.conflicts||0));
+ set('stageLast',syncTime(stage.lastSync));set('stageNext',syncTime(stage.nextSync));
+ const issue=stage.error||((stage.conflicts||0)?'Ada transaksi konflik. Data di aplikasi tetap aman. Admin perlu memeriksa spreadsheet.':'');
+ set('stageError',issue);$('stageError').hidden=!issue;
+ const conflicts=$('stageConflictList');conflicts.replaceChildren();
+ if(admin)for(const c of stage.conflictItems||[]){
+  const box=el('div','stage-conflict'),v=c.data||[];
+  box.append(el('strong','',(c.deleted?'Hapus: ':'')+(v[2]||v[1]||'Transaksi')),el('small','muted',[v[1],v[6],typeof v[3]==='number'?rupiah(v[3]):v[3]].filter(Boolean).join(' · ')),el('small','muted',c.error));
+  const actions=el('div','stage-actions');
+  for(const [choice,label] of [['sheet','Gunakan spreadsheet'],['app','Gunakan aplikasi']]){
+   const b=el('button','secondary',label);b.type='button';b.onclick=()=>resolveConflict(c,choice,label);actions.append(b);
+  }
+  box.append(actions);conflicts.append(box);
+ }
+ set('status',stage.error||stage.conflicts?'Perlu perhatian':stage.pending?stage.pending+' belum sinkron':'Terhubung');
+ $('status').classList.toggle('warn',!!(stage.error||stage.conflicts||stage.pending||skipped));
+}
+async function resolveConflict(c,choice,label){
+ if(working||!confirm(label+' untuk transaksi ini? '+(choice==='app'?'Perubahan aplikasi akan dikirim pada sinkronisasi berikutnya.':'Perubahan lokal yang konflik akan diganti dengan data spreadsheet.')))return;
+ busy(true,'Menyelesaikan konflik…');
+ try{await requestApi('./api/staging/resolve',{method:'POST',body:{id:c.id,rev:c.rev,choice}});await load();toast('Pilihan disimpan.')}catch(e){fail(e)}finally{busy(false)}
+}
+$('activateStaging').onclick=async()=>{
+ if(working||!confirm('Aktifkan penyimpanan cepat D1? CatKeu akan menambahkan kolom H (Transaction ID) ke tabel Pengeluaran dan menyalin data lama ke D1. Pastikan spreadsheet telah dicadangkan dan tidak sedang diedit.'))return;
+ busy(true,'Menyiapkan database transaksi…');
+ try{await requestApi('./api/staging/activate',{method:'POST'});await load();toast('Penyimpanan cepat aktif.')}catch(e){fail(e)}finally{busy(false)}
+};
+$('syncStaging').onclick=async()=>{
+ if(working||!api?.staging?.active)return;
+ busy(true,'Sinkronisasi ke Google Sheets…');
+ try{const r=await requestApi('./api/staging/sync',{method:'POST'});await load();toast(r.ok?'Sinkronisasi selesai.':'Sinkronisasi belum tuntas. Lihat status di Pengaturan.',!r.ok)}catch(e){fail(e)}finally{busy(false)}
+};
 function go(p){
  if(p==='categories'&&api?.me?.role!=='admin')return;
  if(p!=='history')setHistoryFilter(false);
@@ -256,17 +297,26 @@ $('search').addEventListener('input',()=>{setHistoryFilter(false);shown=40;rende
 $('more').onclick=()=>{shown+=40;renderHistory()};
 $('clearFilters').onclick=()=>{$('search').value='';historyCategory='';historyUserScope='';historySelection=today().slice(0,7);shown=40;setHistoryFilter(false);renderHistory()};
 function refresh(){if($('transactionDetail').open)$('transactionDetail').close();updateCats();renderUserFields();renderDash();renderHistory();if(page==='categoryDetail')renderCategoryDetail()}
-function openEditor(t=null){if(!api||working||authPending||t&&!canEdit(t))return;if(!t&&!referenceCats.length){if(api.me.role==='admin')go('categories');toast('Kategori belum tersedia. Hubungi admin.',true);return}edit=t;$('formFeedback').hidden=true;set('editorTitle',t?'Edit transaksi':'Tambah transaksi');$('delete').hidden=!t;$('amount').value=t?new Intl.NumberFormat('id-ID').format(t.amount):'';setCategoryOptions(t?.category||'');$('date').value=t?.date||today();$('account').value=t?.account||'';$('detail').value=t?.detail||'';set('monthPreview','Periode otomatis: '+monthLabel($('date').value));let popular=[...new Set(items.map(t=>t.category).filter(c=>referenceCats.includes(c)))].slice(0,6);$('quickCats').replaceChildren(...popular.map(c=>{const b=el('button','chip',categoryLabel(c));b.type='button';b.onclick=()=>{$('category').value=c};return b}));$('editor').showModal();$('amount').focus()}
+function openEditor(t=null){if(!api||working||authPending||t&&!canEdit(t))return;if(!t&&!referenceCats.length){if(api.me.role==='admin')go('categories');toast('Kategori belum tersedia. Hubungi admin.',true);return}edit=t;draftId=t?null:crypto.randomUUID();$('formFeedback').hidden=true;set('editorTitle',t?'Edit transaksi':'Tambah transaksi');$('delete').hidden=!t;$('amount').value=t?new Intl.NumberFormat('id-ID').format(t.amount):'';setCategoryOptions(t?.category||'');$('date').value=t?.date||today();$('account').value=t?.account||'';$('detail').value=t?.detail||'';set('monthPreview','Periode otomatis: '+monthLabel($('date').value));let popular=[...new Set(items.map(t=>t.category).filter(c=>referenceCats.includes(c)))].slice(0,6);$('quickCats').replaceChildren(...popular.map(c=>{const b=el('button','chip',categoryLabel(c));b.type='button';b.onclick=()=>{$('category').value=c};return b}));$('editor').showModal();$('amount').focus()}
 $('add').onclick=()=>openEditor();$('closeEditor').onclick=()=>{if(!working)$('editor').close()};$('editor').addEventListener('cancel',e=>{if(working)e.preventDefault()});$('date').onchange=()=>set('monthPreview',validDate($('date').value)?'Periode otomatis: '+monthLabel($('date').value):'');
 $('amount').addEventListener('input',e=>{const raw=e.target.value.replace(/\./g,'');if(/^\d*$/.test(raw))e.target.value=raw.replace(/\B(?=(\d{3})+(?!\d))/g,'.');else toast('Masukkan angka Rupiah tanpa tanda negatif atau desimal.',true)});
-function writeError(e){if(e.status===401){fail(e);return}toast('Belum dapat memastikan penyimpanan: '+e.message+' Periksa spreadsheet / sinkronkan sebelum mengulang.',true)}
-async function mutate(action,success){needsSync=true;busy(true,'Menyimpan ke Google Sheets…');try{await action();$('editor').close();edit=null;try{await load();toast(success)}catch(e){toast('Perubahan dikirim, tetapi data terbaru belum dapat diverifikasi. Tekan Sinkronisasi sebelum melanjutkan.',true);if(e.status===401)clearWorkspace()}}catch(e){writeError(e)}finally{busy(false)}}
-$('transactionForm').onsubmit=e=>{e.preventDefault();if(working||authPending||!api)return;let values;try{const selected=$('category').value;if(!referenceCats.includes(selected)&&!(edit&&edit.raw[1]===selected))throw new Error('Pilih kategori dari Referensi Data.');const a=$('amount').value.replace(/\./g,'');if(!/^\d+$/.test(a))throw new Error('Nominal harus angka Rupiah positif.');values=rowValues({amount:Number(a),date:$('date').value,category:$('category').value,account:$('account').value,detail:$('detail').value})}catch(err){toast(err.message,true);return}if(!ensureWriteSession())return;const target=edit;mutate(()=>target?api.edit(target,values):api.add(values),target?'Perubahan disimpan.':'Transaksi tersimpan.')};
-function deleteTransaction(t){if(working||authPending||!t||!api||!canEdit(t))return;if(!ensureWriteSession())return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? Baris transaksi akan dihapus dari tabel Google Sheets.'))mutate(()=>api.remove(t),'Transaksi dihapus.')}
+function writeError(e){if(e.status===401){fail(e);return}toast('Belum dapat memastikan penyimpanan: '+e.message+' Periksa riwayat dan muat ulang sebelum mengulang.',true)}
+async function mutate(action,success){needsSync=true;busy(true,api?.staging?.active?'Menyimpan…':'Menyimpan ke Google Sheets…');try{const result=await action();$('editor').close();edit=null;try{await load(result);toast(api?.staging?.active?success+' Sinkronisasi otomatis.':success)}catch(e){toast('Perubahan dikirim, tetapi data terbaru belum dapat diverifikasi. Tekan Sinkronisasi sebelum melanjutkan.',true);if(e.status===401)clearWorkspace()}}catch(e){writeError(e)}finally{busy(false)}}
+$('transactionForm').onsubmit=e=>{e.preventDefault();if(working||authPending||!api)return;let values;try{const selected=$('category').value;if(!referenceCats.includes(selected)&&!(edit&&edit.raw[1]===selected))throw new Error('Pilih kategori dari Referensi Data.');const a=$('amount').value.replace(/\./g,'');if(!/^\d+$/.test(a))throw new Error('Nominal harus angka Rupiah positif.');values=rowValues({amount:Number(a),date:$('date').value,category:$('category').value,account:$('account').value,detail:$('detail').value})}catch(err){toast(err.message,true);return}if(!ensureWriteSession())return;const target=edit;mutate(()=>target?api.edit(target,values):api.add(values,draftId),target?'Perubahan disimpan.':'Transaksi tersimpan.')};
+function deleteTransaction(t){if(working||authPending||!t||!api||!canEdit(t))return;if(!ensureWriteSession())return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? '+(api.staging?.active?'Data akan dihapus dari Google Sheets saat sinkronisasi.':'Baris transaksi akan dihapus dari tabel Google Sheets.')))mutate(()=>api.remove(t),'Transaksi dihapus.')}
 $('delete').onclick=()=>deleteTransaction(edit);
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}};window.addEventListener('appinstalled',()=>{$('install').hidden=true});
 window.addEventListener('offline',()=>{if(api){set('status','Offline');$('status').classList.add('warn')}toast('Tidak ada internet. Penyimpanan membutuhkan koneksi.',true)});window.addEventListener('online',()=>{if(api){set('status','Perlu sinkronisasi');$('status').classList.add('warn')}});
-function checkCurrentSession(){if(api&&historyMonthKey!==today().slice(0,7))renderHistory()}
+let lastStageRefresh=0,refreshGeneration=0;
+function checkCurrentSession(){
+ if(api&&historyMonthKey!==today().slice(0,7))renderHistory();
+ if(api?.staging?.active&&!working&&!needsSync&&!$('editor').open&&!$('transactionDetail').open&&Date.now()-lastStageRefresh>60000){
+  lastStageRefresh=Date.now();const current=api;
+  // Avoid applying a background response after logout or a concurrent mutation.
+  const generation=refreshGeneration;
+  requestApi('./api/transactions').then(data=>{if(api===current&&!working&&!needsSync&&generation===refreshGeneration&&!$('editor').open&&!$('transactionDetail').open)return load(data)}).catch(()=>{});
+ }
+}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkCurrentSession()});window.addEventListener('pageshow',checkCurrentSession);setInterval(()=>{if(!document.hidden)checkCurrentSession()},60000);
 function renderUserFields(){
  const multi=api?.multiuser,admin=api?.me?.role==='admin';

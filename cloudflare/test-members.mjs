@@ -11,7 +11,7 @@ const env={DB,GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'mock-secret',OWNER_E
 const writer=new SheetWriter({},env);env.WRITER={idFromName:x=>x,get:()=>writer};
 const headers=['Tanggal','Kategori','Detail','Nominal','Rekening','Bulan'];
 const rows=[[serial('2026-12-01'),'Kantor','Old',12000,'','Desember 2026']];
-let width=6,end=15,who=owner,writes=0,occupiedG=false;
+let width=6,end=15,who=owner,writes=0,reads=0,occupiedG=false,occupiedH=false,failSheets=false,failWriteAfterApply=false;
 const json=(x,status=200)=>new Response(JSON.stringify(x),{status});
 globalThis.fetch=async (url,options={})=>{
  if(url==='https://oauth2.googleapis.com/token'){
@@ -21,16 +21,18 @@ globalThis.fetch=async (url,options={})=>{
  }
  if(url.includes('userinfo'))return json({email:who,email_verified:true});
  assert.ok(url.startsWith('https://sheets.googleapis.com/'));
- if(width===7)assert.equal(options.headers.Authorization,'Bearer service');
+ if(failSheets)throw new Error('Mock Google offline');
+ if(width>=7)assert.equal(options.headers.Authorization,'Bearer service');
  if(options.method==='POST'){writes++;
   for(const req of JSON.parse(options.body).requests){
    if(req.updateTable){const r=req.updateTable.table.range;width=r.endColumnIndex;end=r.endRowIndex;}
    if(req.updateCells?.fields==='userEnteredValue'){const u=req.updateCells;u.rows.forEach((r,i)=>r.values.forEach((v,j)=>{const row=u.start.rowIndex+i;const dst=row===9?headers:(rows[row-10]??=[]);dst[u.start.columnIndex+j]=v.userEnteredValue?.stringValue??v.userEnteredValue?.numberValue??'';}));}
    if(req.deleteRange){assert.equal(req.deleteRange.range.endColumnIndex,7);rows.splice(req.deleteRange.range.startRowIndex-10,1);end--;}
-  }return json({});
+  }if(failWriteAfterApply){failWriteAfterApply=false;throw new Error('Lost Google write response')};return json({});
  }
- const match=decodeURIComponent(url).match(/!([AG])(\d+):([FG])(\d+)/);
- if(match){const [,a,start,b,stop]=match;if(a==='G'&&occupiedG)return json({values:[['Existing data']]});const data=Array.from({length:Number(stop)-Number(start)+1},(_,i)=>{const r=Number(start)+i;return (r===10?headers:rows[r-11]||[]).slice(a==='G'?6:0,b==='G'?7:6)});return json({values:data});}
+ reads++;
+ const match=decodeURIComponent(url).match(/!([AGH])(\d+):([FGH])(\d+)/);
+ if(match){const [,a,start,b,stop]=match;if(a==='G'&&occupiedG||a==='H'&&occupiedH)return json({values:[['Existing data']]});const data=Array.from({length:Number(stop)-Number(start)+1},(_,i)=>{const r=Number(start)+i;return (r===10?headers:rows[r-11]||[]).slice(a.charCodeAt(0)-65,b.charCodeAt(0)-64)});while(data.length&&!data.at(-1).some(v=>v!==null&&v!==undefined&&v!==''))data.pop();return json({values:data});}
  return json({properties:{title:'Mock'},sheets:[{properties:{sheetId:1,title:'Pengeluaran',gridProperties:{rowCount:20}},tables:[{name:'Pengeluaran',tableId:'t',range:{sheetId:1,startRowIndex:9,startColumnIndex:0,endColumnIndex:width,endRowIndex:end}}]}]});
 };
 const call=(path,method='GET',cookie='',body)=>worker.fetch(new Request(origin+path,{method,headers:{cookie,origin,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env);
@@ -67,3 +69,86 @@ assert.equal((await call('/api/users','PATCH',a.cookie,{email:member,active:fals
 assert.equal((await call('/api/transactions','GET',b.cookie)).status,401);
 assert.equal((await call('/api/transactions','DELETE',a.cookie,{target:{row:12,raw:[...rows[1]]}})).status,200);assert.equal(rows.filter(r=>r[0]).length,1);
 console.log('PASS: migration prevents overwrites, preserves old A:F, applies Danny to G, only allowlisted accounts, service identity, creator anti-forgery, per-owner edits, admin restrictions, revocation and admin deletion.');
+
+// D1 staging is explicitly activated by the administrator.
+assert.equal((await call('/api/users','PATCH',a.cookie,{email:member,active:true})).status,200);
+const memberSession=await login(member);
+const beforeStage=rows[0].slice(0,7);
+occupiedH=true;assert.equal((await call('/api/staging/activate','POST',a.cookie)).status,409);assert.equal(width,7);
+occupiedH=false;assert.equal((await call('/api/staging/activate','POST',memberSession.cookie)).status,403);
+assert.equal((await call('/api/staging/activate','POST',a.cookie)).status,200);assert.equal(width,8);assert.equal(headers[7],'Transaction ID');assert.deepEqual(rows[0].slice(0,7),beforeStage);
+assert.ok(rows[0][7]);
+assert.equal((await call('/api/staging/activate','POST',a.cookie)).status,200);
+let data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.ok(data.staging.active);assert.equal(data.rows.length,1);assert.equal(data.identities[0].id,rows[0][7]);
+const oldId=data.identities[0].id;
+const target=(data,id)=>{const i=data.identities.findIndex(t=>t.id===id);return {...data.identities[i],row:11+i,raw:data.rows[i]}};
+const id=crypto.randomUUID(),id2=crypto.randomUUID(),baseWrites=writes,baseReads=reads;
+failSheets=true;
+let saved=await call('/api/transactions','POST',memberSession.cookie,{id,values:vals});assert.equal(saved.status,200);
+data=await saved.json();assert.equal(data.staging.pending,1);assert.equal(data.rows.length,2);assert.equal(data.rows[1][6],'Ayu');
+assert.equal((await call('/api/transactions','POST',memberSession.cookie,{id,values:vals})).status,200);
+assert.equal((await call('/api/transactions','POST',memberSession.cookie,{id,values:[...vals.slice(0,2),'wrong',...vals.slice(3)]})).status,409);
+assert.equal((await call('/api/transactions','DELETE',memberSession.cookie,{target:target(data,oldId)})).status,403);
+const newer=[...vals.slice(0,2),'Edited staged',...vals.slice(3)];
+saved=await call('/api/transactions','PATCH',memberSession.cookie,{target:target(data,id),values:newer});assert.equal(saved.status,200);data=await saved.json();
+assert.equal((await call('/api/transactions','POST',memberSession.cookie,{id:id2,values:vals})).status,200);
+data=await (await call('/api/transactions','GET',memberSession.cookie)).json();
+saved=await call('/api/transactions','DELETE',memberSession.cookie,{target:target(data,id2)});assert.equal(saved.status,200);
+data=await saved.json();assert.equal(data.rows.length,2);assert.equal(data.staging.pending,1);
+assert.equal(writes,baseWrites);assert.equal(reads,baseReads);
+assert.equal((await call('/api/staging/sync','POST',memberSession.cookie)).status,403);
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.staging.pending,1);assert.ok(data.staging.error);
+failSheets=false;failWriteAfterApply=true;
+await worker.scheduled({},env);
+assert.equal(rows.filter(r=>r[7]===id).length,1);assert.equal(rows.find(r=>r[7]===id)[2],'Edited staged');
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.staging.pending,1);
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.staging.pending,0);assert.equal(rows.filter(r=>r[7]===id).length,1);
+// Sheet direct edit + local edit creates a conflict, no automatic overwriting.
+const pending=await call('/api/transactions','PATCH',memberSession.cookie,{target:target(data,id),values:vals});assert.equal(pending.status,200);
+rows.find(r=>r[7]===id)[2]='Externally edited';
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.staging.conflicts,1);assert.equal(rows.find(r=>r[7]===id)[2],'Externally edited');
+const conflict=data.staging.conflictItems[0];
+assert.equal((await call('/api/staging/resolve','POST',memberSession.cookie,{id,rev:conflict.rev,choice:'app'})).status,403);
+assert.equal((await call('/api/staging/resolve','POST',a.cookie,{id,rev:conflict.rev,choice:'app'})).status,200);
+await worker.scheduled({},env);
+assert.equal(rows.find(r=>r[7]===id)[2],'New');data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.staging.conflicts,0);
+// Import direct spreadsheet additions and external reordering without treating row number as identity.
+rows.push([serial('2026-12-04'),'Kantor','Manual',7000,'','Desember 2026','Danny']);
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.rows.length,3);
+const manual=rows.find(r=>r[2]==='Manual');assert.ok(manual[7]);
+rows.reverse();
+assert.equal((await call('/api/transactions','DELETE',memberSession.cookie,{target:target(data,id)})).status,200);
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.equal(data.rows.length,2);assert.equal(data.staging.pending,0);assert.equal(rows.filter(r=>r[7]===id).length,0);assert.deepEqual(rows.find(r=>r[7]===oldId).slice(0,7),beforeStage);assert.equal(rows.find(r=>r[7]===manual[7])[2],'Manual');
+console.log('PASS: safe H migration, D1-only CRUD while offline, owner protection, idempotent add, scheduled sync, lost acknowledgement recovery, external edits and conflicts, manual imports, row reorder, safe deletes.');
+
+// Admin may instead accept a spreadsheet edit; stale client cannot overwrite it.
+const manualId=manual[7],staleTarget=target(data,manualId);
+const edited=await call('/api/transactions','PATCH',a.cookie,{target:staleTarget,values:[...vals.slice(0,2),'Local alternative',...vals.slice(3)]});assert.equal(edited.status,200);
+assert.equal((await call('/api/transactions','PATCH',a.cookie,{target:staleTarget,values:vals})).status,409);
+rows.find(r=>r[7]===manualId)[2]='Manual latest';
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+const c2=data.staging.conflictItems.find(c=>c.id===manualId);assert.ok(c2);
+assert.equal((await call('/api/staging/resolve','POST',a.cookie,{id:manualId,rev:c2.rev,choice:'sheet'})).status,200);
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(target(data,manualId).raw[2],'Manual latest');assert.equal(data.staging.conflicts,0);
+console.log('PASS: stale edit rejected, administrator can adopt spreadsheet version.');
+
+// Realistic initial migration size (same order of magnitude as CatKeu).
+db.exec('DELETE FROM catkeu_stage_rows; DELETE FROM catkeu_stage_meta;');
+width=7;headers.length=7;end=1263;
+rows.splice(0,rows.length,...Array.from({length:1253},(_,i)=>[serial('2023-05-01'),'Kantor','Fixture '+i,i+100,'','Mei 2023',i%2?'Ayu':'Danny']));
+const beforeLarge=structuredClone(rows);
+assert.equal((await call('/api/staging/activate','POST',a.cookie)).status,200);
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.equal(data.rows.length,1253);assert.equal(new Set(data.identities.map(t=>t.id)).size,1253);
+assert.deepEqual(rows.map(r=>r.slice(0,7)),beforeLarge);assert.deepEqual(data.rows,beforeLarge);
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.rows.length,1253);assert.equal(data.staging.error,'');
+console.log('PASS: 1,253-row migration with unchanged A:G and unique IDs.');

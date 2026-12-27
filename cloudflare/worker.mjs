@@ -1,3 +1,4 @@
+import {stageMeta,readStage,stageWrite,activateStage,synchronizeStage,resolveStage} from './staging.mjs';
 import {isCategoryIcon} from '../category-icons.js';
 import {owner,enabled,initMembers,findMember,members,serviceToken} from './members.mjs';
 import {Sheets} from '../sheets.js';
@@ -134,12 +135,23 @@ async function transactions(req,env){
  if(!auth.multi&&req.method==='GET'&&env.GOOGLE_SERVICE_ACCOUNT_JSON&&await env.DB.prepare('SELECT id FROM catkeu_multiuser WHERE id=2').first()){
   try{await new Sheets(env.SPREADSHEET_ID,await serviceToken(env)).useCreators().verifyCreators();await env.DB.prepare('INSERT OR IGNORE INTO catkeu_multiuser (id) VALUES (1)').run();auth={...auth,multi:true};}catch{}
  }
+ if(auth.multi){
+  const meta=await stageMeta(env);
+  if(meta){
+   try{
+    if(req.method!=='GET')await stageWrite(env,auth,req.method,await body(req),validatedValues,(v,t)=>checkCategory(env,v,t));
+    const data=await readStage(env,meta);
+    if(auth.user.role!=='admin')delete data.staging.conflictItems;
+    return json({...data,categories:(await readCategories(env)).names,categoryIcons:await readCategoryIcons(env),me:{name:auth.user.name,role:auth.user.role},multiuser:true,canActivate:false,users:(await members(env)).map(u=>({name:u.name,active:u.active}))});
+   }catch(e){if(e instanceof HttpError)throw e;bad(e.status||503,e.status?e.message:'Penyimpanan D1 sementara tidak tersedia. Muat ulang dan periksa transaksi.')}
+  }
+ }
  let token=auth.token;
  if(auth.multi){try{token=await serviceToken(env)}catch{bad(503,'Koneksi service account belum tersedia. Hubungi admin.');}}
  const sheets=new Sheets(env.SPREADSHEET_ID,token);if(auth.multi)sheets.useCreators();
  const targetFor=data=>{const t=validatedTarget(data?.target,auth.multi?7:6);if(auth.user.role!=='admin'&&t.raw[6]!==auth.user.name)bad(403,'Anda hanya dapat mengubah transaksi sendiri.');return t;};
  try{
- if(req.method==='GET'){const rows=await sheets.read();const {names}=await readCategories(env);return json({rows,categories:names,categoryIcons:await readCategoryIcons(env),me:{name:auth.user.name,role:auth.user.role},multiuser:auth.multi,canActivate:!!env.GOOGLE_SERVICE_ACCOUNT_JSON&&!auth.multi,users:auth.multi?(await members(env)).map(u=>({name:u.name,active:u.active})):[],meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
+ if(req.method==='GET'){let rows;try{rows=await sheets.read()}catch(e){if(!auth.multi)throw e;sheets.useTransactionIds();rows=(await sheets.read()).map(r=>r.slice(0,7));}const {names}=await readCategories(env);return json({rows,categories:names,categoryIcons:await readCategoryIcons(env),me:{name:auth.user.name,role:auth.user.role},multiuser:auth.multi,staging:{active:false},canActivate:!!env.GOOGLE_SERVICE_ACCOUNT_JSON&&!auth.multi,users:auth.multi?(await members(env)).map(u=>({name:u.name,active:u.active})):[],meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
  const data=await body(req);
  if(req.method==='POST'){const v=await checkCategory(env,validatedValues(data?.values));await sheets.add(auth.multi?[...v,auth.user.name]:v);}
  else if(req.method==='PATCH'){const target=targetFor(data);await sheets.edit(target,await checkCategory(env,validatedValues(data?.values),target))}
@@ -147,6 +159,19 @@ async function transactions(req,env){
  else bad(405,'Metode tidak didukung.');
  return json({ok:true});
  }catch(e){if(e instanceof HttpError)throw e;if(e.status===401&&auth.multi)bad(503,'Izin service account bermasalah. Hubungi admin.');if(e.status===401){await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(auth.id).run();bad(401,'Izin Google berakhir. Masuk kembali.')}bad(e.status===403?403:409,e.message||'Google Sheets tidak dapat diakses.')}
+}
+async function stageEndpoint(req,env,path){
+ const auth=await session(req,env);
+ if(!auth.multi)bad(409,'Aktifkan multi-user terlebih dahulu.');
+ if(auth.user.role!=='admin')bad(403,'Hanya admin dapat mengelola sinkronisasi.');
+ try{
+  if(path==='/api/staging/resolve'){await resolveStage(env,await body(req));return json({ok:true});}
+  if(path==='/api/staging/activate'){await activateStage(env);return json({ok:true});}
+  if(path==='/api/staging/sync'){
+   const data=await synchronizeStage(env);if(!data)bad(409,'Penyimpanan D1 belum aktif.');
+   return json({ok:!data.staging.error&&!data.staging.conflicts,staging:data.staging});
+  }
+ }catch(e){if(e instanceof HttpError)throw e;bad([400,409].includes(e.status)?e.status:503,[400,409].includes(e.status)?e.message:'Aktivasi atau sinkronisasi belum berhasil. Periksa izin dan struktur spreadsheet.')}
 }
 async function manage(req,env){
  const auth=await session(req,env);if(auth.user.role!=='admin')bad(403,'Hanya admin yang dapat mengelola pengguna.');
@@ -184,6 +209,7 @@ async function dispatch(req,env){
   if(path==='/auth/login'&&req.method==='GET')return await login(req,env,origin);
   if(path==='/auth/callback'&&req.method==='GET')return await callback(req,env,origin,url);
   if(path==='/auth/logout'&&req.method==='POST')return await logout(req,env);
+  if(['/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path)&&req.method==='POST')return await stageEndpoint(req,env,path);
   if(path==='/api/migrate'&&req.method==='POST')return await migrate(req,env);
   if(path==='/api/users'&&['GET','POST','PATCH'].includes(req.method))return await manage(req,env);
   if(path==='/api/categories'&&['GET','POST','DELETE'].includes(req.method))return await categories(req,env);
@@ -193,11 +219,18 @@ async function dispatch(req,env){
  }
 export class SheetWriter {
  constructor(state,env){this.env=env;this.tail=Promise.resolve();}
- fetch(req){const result=this.tail.then(()=>dispatch(req,this.env));this.tail=result.catch(()=>{});return result;}
+ fetch(req){const result=this.tail.then(async()=>{
+  // Internal host is invoked solely through a Worker-to-DO binding, not routed publicly.
+  if(req.url==='https://catkeu.internal/cron'&&req.method==='POST'){
+   if(await enabled(this.env))await synchronizeStage(this.env);
+   return new Response(null,{status:204});
+  }
+  return dispatch(req,this.env);
+ });this.tail=result.catch(()=>{});return result;}
 }
-export default {fetch(req,env){
+export default {async scheduled(controller,env){if(env.WRITER)await env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(new Request('https://catkeu.internal/cron',{method:'POST'}));},fetch(req,env){
  const path=new URL(req.url).pathname;
- if(env.WRITER&&['/api/transactions','/api/migrate','/api/users','/api/categories'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
- if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/transactions','/api/migrate','/api/users','/api/categories'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
+ if(env.WRITER&&['/api/transactions','/api/migrate','/api/users','/api/categories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
+ if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/transactions','/api/migrate','/api/users','/api/categories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
  return dispatch(req,env);
 }};
