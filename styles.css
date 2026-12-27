@@ -496,3 +496,10 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .save-notice.save-uncertain .save-notice-copy strong{color:var(--feedback-error)}
 .save-notice-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.save-notice-actions button{font-size:.8rem;min-height:42px}
 #toast.pending,:root[data-theme="dark"] #toast.pending{background:var(--control);color:var(--text);border:1px solid var(--line)}
+
+/* Compact home trend entry; the full chart is on its own page. */
+.trend-entry{display:flex;align-items:center;gap:13px;width:100%;min-height:76px;text-align:left;color:var(--text);padding:13px 17px}
+.trend-entry-icon{display:grid;place-items:center;width:46px;height:46px;flex:0 0 46px;border-radius:14px;background:var(--soft);color:var(--accent);font-size:1.55rem;line-height:1}
+.trend-entry>strong{flex:1;font-size:1rem;letter-spacing:-.025em;min-width:0}
+.trend-entry:hover{background:var(--control)}.trend-entry:active{transform:scale(.99)}
+#trendScope{margin-top:6px}

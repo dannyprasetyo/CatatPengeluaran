@@ -28,14 +28,18 @@
 
 <section id="dashboard" class="page">
 <div class="heading"><div><p class="eyebrow">Ringkasan</p><h1>Pengeluaran</h1></div><span id="status" class="status">Terhubung</span></div>
+<div class="hero"><div class="hero-ornament"></div><span>Total pengeluaran</span><h2 id="total">Rp 0</h2><p id="periodLabel"></p><div class="hero-bottom"><div><small>Transaksi</small><strong id="count">0</strong></div><div><small>Rata-rata / hari</small><strong id="avg">Rp 0</strong></div></div></div>
 <div class="period panel">
 <label id="dashUserField" hidden>Data pengguna<select id="dashUser"></select></label><label for="period">Periode</label><select id="period"><option value="today">Hari ini</option><option value="week">Minggu ini</option><option value="month" selected>Bulan ini</option><option value="year">Tahun ini</option><option value="pickMonth">Pilih bulan &amp; tahun</option><option value="pickYear">Pilih tahun</option><option value="custom">Rentang khusus</option><option value="all">Semua data</option></select>
 <div class="dates" id="calendarChoice" hidden><label id="monthField">Bulan<select id="monthChoice"><option value="01">Januari</option><option value="02">Februari</option><option value="03">Maret</option><option value="04">April</option><option value="05">Mei</option><option value="06">Juni</option><option value="07">Juli</option><option value="08">Agustus</option><option value="09">September</option><option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option></select></label><label>Tahun<input id="yearChoice" type="number" min="1900" max="9999" inputmode="numeric"></label></div><div class="dates" id="custom" hidden><label>Mulai<input id="start" type="date"></label><label>Sampai<input id="end" type="date"></label></div>
 </div>
-<div class="hero"><div class="hero-ornament"></div><span>Total pengeluaran</span><h2 id="total">Rp 0</h2><p id="periodLabel"></p><div class="hero-bottom"><div><small>Transaksi</small><strong id="count">0</strong></div><div><small>Rata-rata / hari</small><strong id="avg">Rp 0</strong></div></div></div>
 <div class="panel"><div class="section-head"><h2>Per kategori</h2></div><div id="categoriesChart"></div></div>
-<div class="panel"><div class="section-head"><h2>Tren pengeluaran</h2></div><div id="trend"></div></div>
-<div class="section-head"><h2>Terbaru</h2><button data-go="history" class="text-btn">Lihat semua</button></div><div id="latest" class="panel list"></div>
+<button id="openTrendOverview" class="panel trend-entry" type="button"><span class="trend-entry-icon" aria-hidden="true">📈</span><strong>Tren pengeluaran</strong><span class="drill-chevron" aria-hidden="true">›</span></button>
+</section>
+<section id="trendOverview" class="page" hidden>
+<button id="backFromTrend" type="button" class="text-btn drill-back">‹ Beranda</button>
+<div class="heading"><div><p id="trendPeriod" class="eyebrow"></p><h1 id="trendTitle" tabindex="-1">Tren pengeluaran</h1><p id="trendScope" class="muted" hidden></p></div></div>
+<div class="panel"><div class="section-head"><h2 id="trendGranularity">Pengeluaran harian</h2></div><div id="trend"></div></div>
 </section>
 <section id="categoryDetail" class="page" hidden>
 <button id="backToDashboard" type="button" class="text-btn drill-back">‹ Beranda</button>
