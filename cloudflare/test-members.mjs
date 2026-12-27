@@ -13,6 +13,7 @@ const writer=new SheetWriter({},env);env.WRITER={idFromName:x=>x,get:()=>writer}
 const headers=['Tanggal','Kategori','Detail','Nominal','Rekening','Bulan'];
 const rows=[[serial('2026-12-01'),'Kantor','Old',12000,'','Desember 2026']];
 let width=6,end=15,who=owner,writes=0,reads=0,occupiedG=false,occupiedH=false,failSheets=false,failWriteAfterApply=false;
+const writeRequests=[];
 const json=(x,status=200)=>new Response(JSON.stringify(x),{status});
 globalThis.fetch=async (url,options={})=>{
  if(url==='https://oauth2.googleapis.com/token'){
@@ -26,13 +27,15 @@ globalThis.fetch=async (url,options={})=>{
  if(width>=7)assert.equal(options.headers.Authorization,'Bearer service');
  if(options.method==='POST'){writes++;
   for(const req of JSON.parse(options.body).requests){
+   writeRequests.push(req);
+   if(req.findReplace){const f=req.findReplace;assert.deepEqual(f.range,{sheetId:1,startRowIndex:10,endRowIndex:end,startColumnIndex:1,endColumnIndex:2});assert.ok(f.matchEntireCell&&f.matchCase&&!f.includeFormulas&&!f.searchByRegex);for(const r of rows)if(r[1]===f.find)r[1]=f.replacement;}
    if(req.updateTable){const r=req.updateTable.table.range;width=r.endColumnIndex;end=r.endRowIndex;}
    if(req.updateCells?.fields==='userEnteredValue'){const u=req.updateCells;u.rows.forEach((r,i)=>r.values.forEach((v,j)=>{const row=u.start.rowIndex+i;const dst=row===9?headers:(rows[row-10]??=[]);dst[u.start.columnIndex+j]=v.userEnteredValue?.stringValue??v.userEnteredValue?.numberValue??'';}));}
    if(req.deleteRange){assert.equal(req.deleteRange.range.endColumnIndex,7);rows.splice(req.deleteRange.range.startRowIndex-10,1);end--;}
   }if(failWriteAfterApply){failWriteAfterApply=false;throw new Error('Lost Google write response')};return json({});
  }
  reads++;
- const match=decodeURIComponent(url).match(/!([AGH])(\d+):([FGH])(\d+)/);
+ const match=decodeURIComponent(url).match(/!([ABGH])(\d+):([BFGH])(\d+)/);
  if(match){const [,a,start,b,stop]=match;if(a==='G'&&occupiedG||a==='H'&&occupiedH)return json({values:[['Existing data']]});const data=Array.from({length:Number(stop)-Number(start)+1},(_,i)=>{const r=Number(start)+i;return (r===10?headers:rows[r-11]||[]).slice(a.charCodeAt(0)-65,b.charCodeAt(0)-64)});while(data.length&&!data.at(-1).some(v=>v!==null&&v!==undefined&&v!==''))data.pop();return json({values:data});}
  return json({properties:{title:'Mock'},sheets:[{properties:{sheetId:1,title:'Pengeluaran',gridProperties:{rowCount:20}},tables:[{name:'Pengeluaran',tableId:'t',range:{sheetId:1,startRowIndex:9,startColumnIndex:0,endColumnIndex:width,endRowIndex:end}}]}]});
 };
@@ -64,7 +67,7 @@ assert.equal((await call('/api/categories','POST',a.cookie,{name:'BELANJA BULANA
 assert.equal((await call('/api/categories','POST',b.cookie,{name:'Forbidden',icon:'💰'})).status,403);
 const removed=await call('/api/categories','DELETE',a.cookie,{name:'Belanja Bulanan'});assert.equal(removed.status,200);const remaining=await removed.json();assert.deepEqual(remaining.categories,oldCategories);assert.deepEqual(remaining.categoryIcons,categoryData.categoryIcons);
 console.log('PASS: shared category icon persistence, member reads, validated icons, admin-only changes, historic icons retained.');
-// Editing a reference updates only category metadata, never past transaction rows.
+// Editing a reference also updates every matching historical transaction, without changing other fields.
 const originalRows=JSON.stringify(rows),originalWrites=writes;
 const patch=(name,newName,icon,cookie=a.cookie)=>call('/api/categories','PATCH',cookie,{name,newName,icon});
 assert.equal((await patch('Kantor','Kantor Baru','💼',b.cookie)).status,403);
@@ -76,12 +79,13 @@ const renamed=await patch('Kantor','Kantor Baru','💰');assert.equal(renamed.st
 const editedCategory=await renamed.json();assert.ok(editedCategory.categories.includes('Kantor Baru'));assert.ok(!editedCategory.categories.includes('Kantor'));
 assert.equal(editedCategory.categoryIcons.find(x=>x.name==='Kantor Baru').icon,'💰');
 assert.equal(editedCategory.categoryIcons.find(x=>x.name==='Kantor').icon,'💼');
-assert.deepEqual(await (await call('/api/categories','GET',b.cookie)).json(),editedCategory);
+assert.deepEqual(await (await call('/api/categories','GET',b.cookie)).json(),{categories:editedCategory.categories,categoryIcons:editedCategory.categoryIcons});
 assert.equal((await patch('Kantor','Other','💼')).status,409);
-assert.equal(JSON.stringify(rows),originalRows);assert.equal(writes,originalWrites);
+assert.equal(editedCategory.rename.count,2);assert.equal(editedCategory.rename.pending,false);
+assert.deepEqual(rows,JSON.parse(originalRows).map(r=>r[1]==='Kantor'?r.map((v,i)=>i===1?'Kantor Baru':v):r));assert.equal(writes,originalWrites+1);
 assert.equal((await patch('Kantor Baru','Kantor','💼')).status,200);
-assert.equal(JSON.stringify(rows),originalRows);assert.equal(writes,originalWrites);
-console.log('PASS: shared category rename/icon edit, duplicate, invalid and stale requests rejected, member cannot edit, historical spreadsheet rows unchanged.');
+assert.equal(JSON.stringify(rows),originalRows);assert.equal(writes,originalWrites+2);
+console.log('PASS: shared category rename/icon edit, duplicate, invalid and stale requests rejected, member cannot edit, only historical category cells changed.');
 
 assert.equal((await call('/api/categories','POST',b.cookie,{name:'Forbidden'})).status,403);
 assert.equal((await call('/api/users','GET',b.cookie)).status,403);
@@ -192,3 +196,35 @@ assert.equal(fastDelete.status,200);assert.equal((await fastDelete.json()).chang
 data=await (await call('/api/transactions','GET',a.cookie)).json();
 assert.equal(data.rows.length,1253);assert.equal(data.staging.pending,0);
 console.log('PASS: warm compact save: '+fastQueries+' database queries, '+Buffer.byteLength(fastText)+' bytes vs '+largeBytes+' bytes full snapshot; retry, edit, delete and stale revision checks.');
+
+
+// Large category rename: include all users, every year, and pending additions; leave unrelated categories untouched.
+rows[0][1]='Parkir';
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+const staleRenameTarget=target(data,data.identities[1].id),beforeRename=structuredClone(rows);
+const renameStart=writeRequests.length;
+const largeRename=await patch('Kantor','Keperluan Kantor','💼');
+assert.equal(largeRename.status,200);const largeResult=await largeRename.json();
+assert.deepEqual(largeResult.rename,{count:1252,pending:false});
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.equal(data.rows.filter(r=>r[1]==='Keperluan Kantor').length,1252);
+assert.equal(data.rows.filter(r=>r[1]==='Parkir').length,1);
+assert.deepEqual(rows,beforeRename.map(r=>r[1]==='Kantor'?r.map((v,i)=>i===1?'Keperluan Kantor':v):r));
+assert.ok(writeRequests.slice(renameStart).every(r=>r.updateCells?.start.columnIndex===1&&r.updateCells.rows[0].values.length===1&&r.updateCells.fields==='userEnteredValue'));
+assert.equal((await call('/api/transactions','PATCH',a.cookie,{target:staleRenameTarget,values:vals,compact:true})).status,409);
+// A lost Google acknowledgement never undoes the D1 rename; hourly sync verifies applied change.
+failWriteAfterApply=true;
+const retryRename=await patch('Keperluan Kantor','Operasional Kantor','💼');assert.equal(retryRename.status,200);
+assert.deepEqual((await retryRename.json()).rename,{count:1252,pending:true});
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.equal(data.rows.filter(r=>r[1]==='Operasional Kantor').length,1252);assert.equal(data.staging.pending,1252);
+await worker.scheduled({},env);
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(data.staging.pending,0);
+assert.equal(rows.filter(r=>r[1]==='Operasional Kantor').length,1252);
+// Failed preflight does not change names or data.
+failSheets=true;
+assert.equal((await patch('Operasional Kantor','Kantor Offline','💼')).status,409);
+assert.ok((await (await call('/api/categories','GET',a.cookie)).json()).categories.includes('Operasional Kantor'));
+failSheets=false;
+console.log('PASS: 1,252 historical categories renamed atomically in D1 and only B in Sheets; unrelated data and creator/IDs preserved, stale revisions rejected, lost acknowledgement retry and offline preflight safe.');

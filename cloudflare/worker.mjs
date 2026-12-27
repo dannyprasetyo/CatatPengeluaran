@@ -119,7 +119,7 @@ async function categories(req,env){
  const {names,stored}=await readCategories(env);
  if(req.method==='GET')return json({categories:names,categoryIcons:await readCategoryIcons(env)});
  const data=await body(req),name=categoryName(data?.name),index=names.findIndex(n=>n.toLowerCase()===name.toLowerCase());
- let next,iconName=name;
+ let next,iconName=name,rename=null;
  if((req.method==='PATCH'||req.method==='POST'&&data.icon!==undefined)&&!isCategoryIcon(data.icon))bad(400,'Pilih ikon dari daftar yang tersedia.');
  if(req.method==='POST'){if(index>=0)bad(409,'Kategori sudah tersedia.');if(names.length>=250)bad(400,'Maksimal 250 kategori.');next=[...names,name]}
  else if(req.method==='PATCH'){
@@ -130,17 +130,40 @@ async function categories(req,env){
  }
  else {if(index<0)bad(409,'Kategori sudah tidak tersedia.');next=names.filter((_,i)=>i!==index)}
  next.sort((a,b)=>a.localeCompare(b,'id'));
+ const renaming=req.method==='PATCH'&&iconName!==name;
+ let staged=false;
+ if(renaming){
+  try{
+   staged=auth.multi&&!!await stageMeta(env);
+   if(staged){
+    // First import all external edits and settle existing pending/conflicting rows.
+    const before=await synchronizeStage(env,{renameFrom:name});
+    if(!before||before.staging.error||before.staging.pending||before.staging.conflicts)bad(409,before?.staging.error||'Sinkronisasi belum tuntas. Selesaikan pending atau konflik sebelum mengganti nama kategori.');
+   }else{
+    const s=new Sheets(env.SPREADSHEET_ID,auth.multi?await serviceToken(env):auth.token);
+    if(auth.multi)s.useCreators();
+    rename={count:await s.renameCategory(name,iconName),pending:false};
+   }
+  }catch(e){if(e instanceof HttpError)throw e;bad(e.status===409?409:503,e.status===409?e.message:'Spreadsheet belum dapat diperbarui. Periksa koneksi dan coba kembali.')}
+ }
  const update=env.DB.prepare('UPDATE category_reference SET names=? WHERE id=1 AND names=?').bind(JSON.stringify(next),stored);
  // Store names in the original format and icon overrides in a separate table.
  // A deleted category keeps its historic icon for existing transactions.
  let result;
  if((req.method==='POST'||req.method==='PATCH')&&data.icon!==undefined){
   await readCategoryIcons(env);
-  const [changed]=await env.DB.batch([update,env.DB.prepare('INSERT INTO category_icons (name,icon) SELECT ?,? WHERE EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?) ON CONFLICT(name) DO UPDATE SET icon=excluded.icon').bind(iconName,data.icon,JSON.stringify(next))]);
+  const writes=[update,env.DB.prepare('INSERT INTO category_icons (name,icon) SELECT ?,? WHERE EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?) ON CONFLICT(name) DO UPDATE SET icon=excluded.icon').bind(iconName,data.icon,JSON.stringify(next))];
+  if(staged)writes.push(env.DB.prepare("UPDATE catkeu_stage_rows SET data=json_set(data,'$[1]',?),state='pending',error='',rev=rev+1 WHERE data IS NOT NULL AND json_extract(data,'$[1]')=? AND EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?)").bind(iconName,name,JSON.stringify(next)));
+  const [changed,,renamed]=await env.DB.batch(writes);
   result=changed;
+  if(staged)rename={count:renamed.meta?.changes??0,pending:true};
  }else result=await update.run();
  if(result.meta?.changes!==1)bad(409,'Referensi berubah. Sinkronkan dan coba kembali.');
- return json({categories:next,categoryIcons:await readCategoryIcons(env)});
+ if(staged){
+  // The rename is durable in D1 even if Google temporarily fails; hourly sync retries.
+  try{const after=await synchronizeStage(env);rename.pending=!after||!!after.staging.error||!!after.staging.pending||!!after.staging.conflicts;}catch{}
+ }
+ return json({categories:next,categoryIcons:await readCategoryIcons(env),...(rename?{rename}:{})});
 }
 async function checkCategory(env,values,target=null){
  const {names}=await readCategories(env);

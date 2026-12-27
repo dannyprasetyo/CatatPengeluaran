@@ -162,18 +162,27 @@ function updateCats(){
  }));if(!referenceCats.length)list.append(el('p','empty','Belum ada kategori. Tambahkan kategori terlebih dahulu.'));
 }
 async function changeCategory(name,method,icon,newName){
- if(working||api?.me?.role!=='admin')return;busy(true,'Menyimpan referensi…');
+ if(working||api?.me?.role!=='admin')return;
+ const renaming=method==='PATCH'&&newName!==name;
+ if(renaming&&!ensureWriteSession())return;
+ busy(true,renaming?'Memperbarui kategori dan transaksi…':'Menyimpan referensi…');
  try{
   referenceCats=await api.changeCategory(name,method,icon,newName);
   if(method!=='DELETE'||editingCategory===name)resetCategoryForm();
-  refresh();toast(method==='PATCH'?'Kategori diperbarui.':method==='POST'?'Kategori ditambahkan.':'Kategori dihapus dari referensi.');
+  if(renaming){
+   if(historyCategory===name)historyCategory=newName;
+   const rename=api.categoryRename;
+   try{await load();}
+   catch(e){needsSync=true;refresh();toast('Kategori diperbarui. Tekan Sinkronisasi untuk memuat ulang transaksi.',true);return}
+   toast(rename?.pending?'Kategori dan transaksi diperbarui. Google Sheets menunggu sinkronisasi.':'Kategori dan '+(rename?.count??0)+' transaksi diperbarui di Google Sheets.');
+  }else{refresh();toast(method==='PATCH'?'Kategori diperbarui.':method==='POST'?'Kategori ditambahkan.':'Kategori dihapus dari referensi.');}
  }catch(err){fail(err)}finally{busy(false)}
 }
 $('categoryForm').onsubmit=e=>{
  e.preventDefault();const name=$('newCategory').value.trim();if(!name||working)return;
  const icon=selectedCategoryIcon||defaultCategoryIcon(name);
  if(editingCategory){
-  if(name!==editingCategory&&!confirm('Ubah nama kategori '+editingCategory+' menjadi '+name+'? Transaksi lama tetap menggunakan nama sebelumnya.'))return;
+  if(name!==editingCategory&&!confirm('Ubah nama kategori '+editingCategory+' menjadi '+name+'? Semua transaksi terkait termasuk di Google Sheets akan mengikuti nama baru. Jangan edit spreadsheet selama proses ini.'))return;
   changeCategory(editingCategory,'PATCH',icon,name);
  }else changeCategory(name,'POST',icon);
 };

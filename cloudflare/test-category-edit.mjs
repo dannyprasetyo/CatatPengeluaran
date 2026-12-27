@@ -9,8 +9,8 @@ const block=source.slice(source.indexOf('function categoryIcon('),source.indexOf
 const node=(tag='',className='',textContent='')=>({tag,className,textContent,value:'',hidden:false,children:[],dataset:{},attrs:{},addEventListener(){},setAttribute(k,v){this.attrs[k]=v},querySelectorAll(){return this.children},append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children},focus(){},scrollIntoView(){this.scrolled=true}});
 const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)};
 const calls=[],messages=[];let confirmResponse=true;
-const ctx={referenceCats:['Kantor','Parkir'],items:[],working:false,ICON_OPTIONS,defaultCategoryIcon,isCategoryIcon,$,el:node,set:(id,v)=>$(id).textContent=v,
- api:{me:{role:'admin'},categoryIcons:[{name:'Kantor',icon:'💼'}],async changeCategory(...args){calls.push(args);return ['Kantor Baru','Parkir']}},
+const ctx={referenceCats:['Kantor','Parkir'],items:[],working:false,historyCategory:'Kantor',ensureWriteSession:()=>true,async load(){ctx.updateCats()},ICON_OPTIONS,defaultCategoryIcon,isCategoryIcon,$,el:node,set:(id,v)=>$(id).textContent=v,
+ api:{me:{role:'admin'},categoryRename:{count:3,pending:false},categoryIcons:[{name:'Kantor',icon:'💼'}],async changeCategory(...args){calls.push(args);return ['Kantor Baru','Parkir']}},
  busy(){},refresh(){ctx.updateCats()},toast:m=>messages.push(m),fail:e=>{throw e},confirm:()=>confirmResponse,Option:class{constructor(label,value){this.label=label;this.value=value}},dropdowns:{sync(){}}};
 vm.createContext(ctx);vm.runInContext(block,ctx);ctx.updateCats();
 const row=$('categoryList').children[0],actions=row.children[1];
@@ -21,5 +21,5 @@ actions.children[0].onclick();$('newCategory').value='Kantor Baru';confirmRespon
 $('categoryForm').onsubmit({preventDefault(){}});assert.equal(calls.length,0);
 confirmResponse=true;$('categoryIconGrid').children.find(n=>n.dataset.icon==='💰').onclick();
 $('categoryForm').onsubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));
-assert.deepEqual(calls,[['Kantor','PATCH','💰','Kantor Baru']]);assert.equal($('categoryFormTitle').textContent,'Tambah kategori');assert.equal($('cancelCategoryEdit').hidden,true);assert.equal(messages.at(-1),'Kategori diperbarui.');
+assert.deepEqual(calls,[['Kantor','PATCH','💰','Kantor Baru']]);assert.equal($('categoryFormTitle').textContent,'Tambah kategori');assert.equal($('cancelCategoryEdit').hidden,true);assert.equal(messages.at(-1),'Kategori dan 3 transaksi diperbarui di Google Sheets.');assert.equal(ctx.historyCategory,'Kantor Baru');
 console.log('PASS: category edit buttons, prefilled name and icon, cancel, rename confirmation, saved PATCH request and return to add mode.');

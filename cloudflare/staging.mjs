@@ -8,6 +8,7 @@ const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const occupied=r=>(r||[]).some(v=>v!==null&&v!==undefined&&v!=='');
 const normalize=r=>Array.from({length:7},(_,i)=>r[i]??'');
 const equal=(a,b)=>a===null||b===null?a===b:sameRow(a,b,7);
+const categoryOnly=(a,b)=>!!a&&!!b&&a[1]!==b[1]&&a.every((v,i)=>i===1||v===b[i]);
 const decode=r=>({...r,data:r.data===null?null:JSON.parse(r.data),base:r.base===null?null:JSON.parse(r.base)});
 const encode=r=>r===null?null:JSON.stringify(r);
 const err=(status,message)=>Object.assign(new Error(message),{status});
@@ -72,7 +73,7 @@ async function snapshot(s){
   if(!occupied(data)&&!occupied(f.slice(0,7))){if(id||f[7])throw err(409,'Ada ID tanpa transaksi di baris '+(11+i)+'. Periksa spreadsheet.');continue;}
   if(id!==''&&(!validId(id)||ids.has(id)||f[7]!==id))throw err(409,'ID transaksi tidak valid, ganda, atau berupa rumus di baris '+(11+i)+'.');
   if(id)ids.add(id);
-  entries.push({row:11+i,id,data,formula:f.some(v=>typeof v==='string'&&v.startsWith('='))});
+  entries.push({row:11+i,id,data,formula:f.some(v=>typeof v==='string'&&v.startsWith('=')),categoryFormula:typeof f[1]==='string'&&f[1].startsWith('=')});
  }
  return {m,entries,values,formulas};
 }
@@ -124,31 +125,33 @@ export async function activateStage(env){
 
 // Check a stable ID against the last confirmed Sheet version, not a movable row number.
 // Never overwrite conflicting or formula rows. Retry an ambiguous write by reading H first.
-export async function synchronizeStage(env){
+export async function synchronizeStage(env,{renameFrom}={}){
  const meta=await stageMeta(env);if(!meta)return null;
  const now=Date.now();await stmt(env,'UPDATE catkeu_stage_meta SET last_attempt=? WHERE id=1',now).run();
  try{
   const s=await sheet(env),local=await records(env);
   let snap=await assignMissing(s,await snapshot(s),local);
+  if(renameFrom!==undefined&&snap.entries.some(e=>e.data[1]===renameFrom&&e.categoryFormula))throw err(409,'Kategori berasal dari rumus. Periksa kolom B sebelum mengubah kategori.');
   const remote=new Map(snap.entries.map(e=>[e.id,e])),known=new Set(local.map(r=>r.id));
-  const changes=[],planned=[],adds=[];
+  const changes=[],planned=[],adds=[],confirmedRows=[];
   for(const r of local){
    const e=remote.get(r.id),actual=e?.data??null;
    if(r.state==='synced'){
     if(!equal(actual,r.data))changes.push(update(env,r,actual,actual,'synced'));
     continue;
    }
-   if(equal(actual,r.data)){changes.push(update(env,r,r.data,r.data,'synced'));continue;}
-   if(!equal(actual,r.base)||e?.formula){
+   if(equal(actual,r.data)){confirmedRows.push(r);continue;}
+   const onlyCategory=categoryOnly(r.data,r.base);
+   if(!equal(actual,r.base)||(e?.formula&&(!onlyCategory||e.categoryFormula))){
     if(r.state!=='conflict')changes.push(update(env,r,r.data,r.base,'conflict',e?.formula?'Baris memiliki rumus.':'Data spreadsheet berubah.'));
     continue;
    }
    if(!e&&r.data!==null){adds.push(r);continue;}
-   if(e)planned.push({r,row:e.row,request:cellRequest(s,snap.m,e.row,0,r.data===null?Array(8).fill(null):[...r.data,r.id])});
+   if(e)planned.push({r,row:e.row,onlyCategory,request:onlyCategory?cellRequest(s,snap.m,e.row,1,[r.data[1]]):cellRequest(s,snap.m,e.row,0,r.data===null?Array(8).fill(null):[...r.data,r.id])});
   }
   for(const e of snap.entries)if(!known.has(e.id))changes.push(insert(env,e.id,e.data,e.data,'synced'));
   // Append only after last occupied table row; do not shift or overwrite unrelated cells.
-  const m=snap.m,requests=planned.flatMap(p=>p.r.data===null?[p.request]:[p.request,formatRequest(m,p.row,0,{type:'DATE',pattern:'d mmmm yyyy'}),formatRequest(m,p.row,3,{type:'CURRENCY',pattern:'"Rp" #,##0'})]);
+  const m=snap.m,requests=planned.flatMap(p=>p.r.data===null||p.onlyCategory?[p.request]:[p.request,formatRequest(m,p.row,0,{type:'DATE',pattern:'d mmmm yyyy'}),formatRequest(m,p.row,3,{type:'CURRENCY',pattern:'"Rp" #,##0'})]);
   let row=Math.max(10,...snap.entries.map(e=>e.row))+1;
   if(adds.length){
    const last=row+adds.length-1;
@@ -166,9 +169,14 @@ export async function synchronizeStage(env){
    const verified=await snapshot(s),confirmed=new Map(verified.entries.map(e=>[e.id,e.data]));
    for(const r of [...planned.map(p=>p.r),...adds]){
     const actual=confirmed.get(r.id)??null;
-    if(equal(actual,r.data))changes.push(update(env,r,r.data,r.data,'synced'));
+    if(equal(actual,r.data))confirmedRows.push(r);
     else changes.push(update(env,r,r.data,r.base,'conflict','Hasil sinkronisasi berbeda dari data lokal.'));
    }
+  }
+  // Bulk-confirm matching revisions to keep large category renames within D1 query limits.
+  for(let i=0;i<confirmedRows.length;i+=200){
+   const payload=JSON.stringify(confirmedRows.slice(i,i+200).map(r=>({id:r.id,rev:r.rev})));
+   changes.push(stmt(env,"UPDATE catkeu_stage_rows SET base=data,state='synced',error='',rev=rev+1 WHERE EXISTS (SELECT 1 FROM json_each(?) j WHERE json_extract(j.value,'$.id')=catkeu_stage_rows.id AND json_extract(j.value,'$.rev')=catkeu_stage_rows.rev)",payload));
   }
   await batch(env,[...changes,stmt(env,'UPDATE catkeu_stage_meta SET title=?,table_name=?,last_sync=?,error=? WHERE id=1',m.title,m.tableName,Date.now(),'')]);
  }catch(e){

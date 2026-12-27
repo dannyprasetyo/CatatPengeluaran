@@ -61,6 +61,21 @@ export class Sheets {
  async read(){const m=await this.inspect();return m.end>10?this.values("'Pengeluaran'!A11:"+this.last+m.end):[]}
  async batch(requests){return this.request(':batchUpdate',{method:'POST',body:JSON.stringify({requests})})}
  cell(v){return {userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:v}}}
+ // Only column B in the inspected transaction table; never replace text in notes or other sheets.
+ async renameCategory(oldName,newName){
+  const m=await this.inspect();
+  if(m.end<=10)return 0;
+  const range="'Pengeluaran'!B11:B"+m.end;
+  const values=await this.values(range),entered=await this.values(range,'FORMULA');
+  if(values.some((r,i)=>r[0]===oldName&&entered[i]?.[0]!==oldName))throw Object.assign(new Error('Kategori berasal dari rumus. Periksa kolom B sebelum mengubah kategori.'),{status:409});
+  const count=values.filter(r=>r[0]===oldName).length;
+  if(!count)return 0;
+  const current=await this.inspect();
+  if(current.sheetId!==m.sheetId||current.tableId!==m.tableId||current.end!==m.end)throw Object.assign(new Error('Struktur spreadsheet berubah. Coba lagi.'),{status:409});
+  const result=await this.batch([{findReplace:{find:oldName,replacement:newName,matchCase:true,matchEntireCell:true,searchByRegex:false,includeFormulas:false,range:{sheetId:m.sheetId,startRowIndex:10,endRowIndex:m.end,startColumnIndex:1,endColumnIndex:2}}}]);
+  if((await this.values(range)).some(r=>r[0]===oldName))throw Object.assign(new Error('Masih ada kategori lama di spreadsheet. Periksa lalu coba kembali.'),{status:409});
+  return result.replies?.[0]?.findReplace?.occurrencesChanged??count;
+ }
  async add(values){
   const m=await this.inspect();
   const occupied=r=>(r||[]).some(v=>v!==null&&v!==undefined&&v!=='');
