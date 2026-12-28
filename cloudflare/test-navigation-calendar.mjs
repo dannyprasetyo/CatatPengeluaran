@@ -17,7 +17,7 @@ function element(tag='div'){
 const id=s=>{if(!ids.has(s))ids.set(s,element());return ids.get(s)};
 const doc={querySelector(){return null}};
 let trail=[],page='dashboard';
-const context={api:{},receiptScanner:{open:()=>false,close(){},closeMenu(){}},editingCategory:null,resetCategoryForm(){context.editingCategory=null;trail.push('cancel-category')},page,$:id,document:doc,working:false,saveJob:null,attachments:{pending:()=>false},
+const context={api:{},receiptScanner:{open:()=>id('receiptDialog').open,close(){id('receiptDialog').close()}},editingCategory:null,resetCategoryForm(){context.editingCategory=null;trail.push('cancel-category')},page,$:id,document:doc,working:false,saveJob:null,attachments:{pending:()=>false},
  calendars:{close:()=>{id('calendarDialog').close();trail.push('calendar')}},
  dropdowns:{close:()=>{id('choiceSheet').close();trail.push('dropdown')}},
  closeHistoryMenus(){},setHistoryFilter(){id('historyFilterPanel').hidden=true},setDashboardFilter(){id('dashboardFilterPanel').hidden=true},openIconPicker(){},
@@ -40,6 +40,7 @@ hist.back();assert.equal(id('transactionDetail').open,false);assert.equal(contex
 hist.back();assert.equal(context.page,'trendOverview');hist.back();assert.equal(context.page,'dashboard');assert.equal(index,0);
 visit(()=>context.page='history');visit(()=>id('historyFilterPanel').hidden=false);visit(()=>id('choiceSheet').showModal());
 hist.back();assert.equal(id('choiceSheet').open,false);hist.back();assert.equal(id('historyFilterPanel').hidden,true);hist.back();assert.equal(context.page,'dashboard');
+visit(()=>id('editor').showModal());visit(()=>id('receiptDialog').showModal());hist.back();assert.equal(id('receiptDialog').open,false);assert.equal(id('editor').open,true);hist.back();assert.equal(id('editor').open,false);
 visit(()=>id('editor').showModal());id('editor').close();nav.sync();hist.back();assert.equal(context.page,'dashboard');
 visit(()=>{context.page='categories';context.editingCategory='Kantor'});
 hist.back();assert.equal(context.editingCategory,null);assert.equal(context.page,'categories');

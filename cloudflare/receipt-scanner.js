@@ -14,14 +14,13 @@ function loadEngine(){
  }).catch(e=>{enginePromise=null;throw e});
  return enginePromise;
 }
-export function createReceiptScanner({categories,categoryLabel,photoReady,refreshPhoto,save,manual,canOpen,toast,enhanceSelect=()=>{},syncPickers=()=>{}}){
+export function createReceiptScanner({categories,categoryLabel,photoReady,refreshPhoto,save,canOpen,enhanceSelect=()=>{},syncPickers=()=>{}}){
  let photo=null,preview='',mode='nota',items=[],generation=0,worker=null,scanning=false,saving=false,retry=null;
- const dialog=$('receiptDialog'),menu=$('addMethodDialog');
+ const dialog=$('receiptDialog');
  const status=(text,error=false)=>{$('receiptStatus').textContent=text;$('receiptStatus').classList.toggle('photo-error',error);$('receiptFeedback').textContent=error?text:''};
  const stopScan=()=>{generation++;scanning=false;const w=worker;worker=null;if(w)void w.terminate().catch(()=>{})};
  function reset(){stopScan();lockReview(false);photo=null;preview='';mode='nota';items=[];retry=null;saving=false;$('receiptPreview').removeAttribute('src');$('receiptPreview').hidden=true;$('receiptReview').hidden=true;$('receiptScanActions').hidden=false;$('receiptPhotoFrame').hidden=false;$('receiptProgress').hidden=true;$('receiptSubmit').hidden=false;$('receiptSubmit').disabled=false;$('receiptSubmit').textContent='Simpan transaksi';$('receiptTotal').value='';$('receiptMerchant').value='';$('receiptDate').value=today();$('receiptDetail').value='';$('receiptAccount').value='';$('receiptText').value='';$('receiptItemList').replaceChildren();status('Ambil foto yang jelas dan tidak terpotong.');syncPickers();}
- function openMenu(){if(!canOpen(false))return;menu.showModal()}
- function open(){if(!canOpen(true))return;menu.close();reset();dialog.showModal();void refreshPhoto().then(()=>{if(dialog.open)updatePhotoOption()});}
+ function open(){if(!canOpen())return;reset();dialog.showModal();void refreshPhoto().then(()=>{if(dialog.open)updatePhotoOption()});}
  function updatePhotoOption(){const ready=photoReady();$('receiptAttach').disabled=!ready;$('receiptAttach').checked=ready&&!!photo;$('receiptAttachHint').textContent=ready?'Foto disimpan sekali, terhubung ke seluruh transaksi.':'Drive belum terhubung; transaksi dapat disimpan tanpa foto.'}
  function categorySelect(value=''){
   const select=el('select','receipt-category');select.setAttribute('aria-label','Kategori');
@@ -100,8 +99,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   finally{saving=false;$('receiptSubmit').disabled=false;if(retry) $('receiptSubmit').textContent='Coba simpan lagi';}
  }
  function close(){if(saving||retry){status('Selesaikan konfirmasi penyimpanan terlebih dahulu.',true);return}dialog.close();reset()}
- $('manualEntry').onclick=()=>{menu.close();manual()};
- $('scanEntry').onclick=open;$('closeAddMethod').onclick=()=>menu.close();
+ $('scanEntry').onclick=open;
  $('closeReceipt').onclick=close;dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  $('receiptCameraBtn').onclick=()=>$('receiptCamera').click();$('receiptGalleryBtn').onclick=()=>$('receiptGallery').click();$('receiptFilesBtn').onclick=()=>$('receiptFile').click();
  for(const id of ['receiptCamera','receiptGallery','receiptFile'])$(id).onchange=async()=>{const input=$(id);try{await scan(input.files?.[0])}finally{input.value=''}};
@@ -110,5 +108,5 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
  $('receiptUseText').onclick=()=>fillReview($('receiptText').value);
  $('receiptSubmit').onclick=submit;
  reset();
- return {openMenu,close,closeMenu:()=>menu.close(),reset:()=>{if(dialog.open)dialog.close();if(menu.open)menu.close();reset()},open:()=>dialog.open||menu.open,pending:()=>saving||!!retry};
+ return {close,reset:()=>{if(dialog.open)dialog.close();reset()},open:()=>dialog.open,pending:()=>saving||!!retry};
 }

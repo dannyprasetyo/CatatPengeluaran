@@ -668,11 +668,7 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .calendar-trigger{font-variant-numeric:tabular-nums}
 
 /* Scan nota: compact selection sheet and editable OCR review. */
-.receipt-method-dialog{max-width:560px}
-.receipt-methods,.receipt-review,.receipt-fields,.receipt-items{display:grid;gap:12px}
-.receipt-method{display:grid;grid-template-columns:48px minmax(0,1fr) 14px;align-items:center;gap:12px;width:100%;text-align:left;padding:14px;border-radius:16px;border:1px solid var(--line);background:var(--control);color:var(--text)}
-.receipt-method strong,.receipt-method small{display:block}.receipt-method small{margin-top:5px;color:var(--muted);font-weight:400}
-.receipt-method-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:var(--soft);color:var(--accent);font-size:1.65rem}
+.receipt-review,.receipt-fields,.receipt-items{display:grid;gap:12px}
 .receipt-dialog{display:grid;gap:14px;max-height:95dvh}.receipt-dialog:not([open]){display:none}
 .receipt-photo-frame{position:relative;min-height:190px;max-height:260px;display:grid;place-items:center;overflow:hidden;border:1px dashed var(--line);background:var(--control);border-radius:18px}
 .receipt-photo-frame img{display:block;width:100%;max-height:260px;object-fit:contain}
@@ -693,3 +689,6 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .receipt-attach input{width:20px;height:20px;min-height:0;accent-color:var(--accent);margin:2px 0 0}
 .receipt-attach small{display:block;margin-top:5px;font-weight:400}
 .receipt-raw{color:var(--muted);font-size:.85rem}.receipt-raw textarea,.receipt-raw button{margin-top:8px;width:100%}
+
+/* Compact scan entry beside close, using the active skin. */
+.editor-head-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}.editor-head-actions .icon-btn{flex-shrink:0}.editor-scan{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 12px;font-size:.85rem;white-space:nowrap}.editor-scan svg{flex-shrink:0}#editor .sheet-head h2{min-width:0}@media(max-width:350px){.editor-head-actions{gap:5px}.editor-scan{padding:8px}.editor-scan svg{width:16px;height:16px}#editor .sheet-head h2{font-size:1.1rem}}
