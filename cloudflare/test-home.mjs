@@ -52,7 +52,7 @@ console.log('PASS: home order, latest removed, trend page respects date/user fil
 assert.match(home,/<button id="toggleDashboardFilter"[^>]*aria-expanded="false"[^>]*aria-controls="dashboardFilterPanel"/);
 assert.match(home,/<div id="dashboardFilterPanel"[^>]*hidden>/);
 assert.match(home,/<button id="closeDashboardFilter"[^>]*>Selesai<\/button>/);
-const chartSource=source.slice(source.indexOf('function donut('),source.indexOf('function renderDash('));
+const chartSource=source.slice(source.indexOf('const HOME_PRIVACY_KEYS='),source.indexOf('function renderDash('));
 const filterSource=source.slice(source.indexOf('function setDashboardFilter('),source.indexOf('function setHistoryFilter('));
 const css=readFileSync(new URL('../styles.css',import.meta.url),'utf8');
 const fields=new Map();
@@ -60,7 +60,8 @@ const makeNode=(tag='',cls='',text='')=>({tag,className:cls,textContent:text,sty
  setAttribute(k,v){this.attrs[k]=v},focus(){this.focused=true},append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes}});
 const field=id=>{if(!fields.has(id))fields.set(id,makeNode());return fields.get(id)};
 const calls=[];
-const ctx={dropdowns:{sync(){}},api:{multiuser:true},userScope:'name:Sissy',$:field,set:(id,v)=>field(id).textContent=v,monthLabel:s=>humanDate(s).split(' ').slice(1).join(' '),
+const privacyStorage=new Map();
+const ctx={localStorage:{getItem:key=>privacyStorage.get(key),setItem:(key,value)=>privacyStorage.set(key,value)},dropdowns:{sync(){}},api:{multiuser:true},userScope:'name:Sissy',$:field,set:(id,v)=>field(id).textContent=v,monthLabel:s=>humanDate(s).split(' ').slice(1).join(' '),
  colors:Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')'),el:makeNode,categoryBadge:name=>makeNode('span','category-badge',name),
  rupiah:n=>'Rp '+n,openCategory:name=>calls.push(name),empty:(id,text)=>field(id).replaceChildren(makeNode('p','empty',text))};
 vm.createContext(ctx);vm.runInContext(chartSource+filterSource,ctx);
@@ -74,6 +75,35 @@ ctx.api.multiuser=false;field('period').value='all';ctx.renderDashboardFilterSum
 ctx.donut([{name:'Kantor',value:30},{name:'Parkir',value:70}],100);
 const pieChart=field('categoriesChart').children[0],ring=pieChart.children[0],slices=ring.children[0];
 assert.equal(slices.className,'donut-slices');assert.match(slices.style.background,/0% 30%.*30% 100%/);
+// Each eye masks only its own amounts, with identical chart nodes and click behavior.
+ctx.updateHomeTotals(100,10);
+const categoryAmount=pieChart.children[1].children[0].children[2].children[0];
+assert.equal(categoryAmount.textContent,'Rp 30');
+field('toggleTotalVisibility').onclick();
+assert.equal(field('total').textContent,'Rp •••••');assert.equal(field('avg').textContent,'Rp •••••');
+assert.equal(field('toggleTotalVisibility').attrs['aria-pressed'],'true');assert.equal(categoryAmount.textContent,'Rp 30');
+field('toggleCategoryVisibility').onclick();
+assert.equal(categoryAmount.textContent,'Rp •••••');assert.equal(categoryAmount.attrs['aria-label'],'Nominal disembunyikan');
+assert.equal(field('categoriesChart').children[0],pieChart);
+assert.equal(pieChart.children[1].children[0].children[2].children[1].textContent,'30%');
+assert.equal(privacyStorage.get('catkeu.hideHomeTotal'),'1');assert.equal(privacyStorage.get('catkeu.hideHomeCategory'),'1');
+ctx.updateHomeTotals(200,20);assert.equal(field('total').textContent,'Rp •••••');
+field('toggleTotalVisibility').onclick();assert.equal(field('total').textContent,'Rp 200');assert.equal(field('avg').textContent,'Rp 20');
+assert.equal(categoryAmount.textContent,'Rp •••••');
+field('toggleCategoryVisibility').onclick();assert.equal(categoryAmount.textContent,'Rp 30');
+field('toggleCategoryVisibility').onclick();ctx.donut([{name:'Kantor',value:300}],300);
+assert.equal(field('categoriesChart').children[0].children[1].children[0].children[2].children[0].textContent,'Rp •••••');
+field('toggleCategoryVisibility').onclick();
+assert.equal(field('categoriesChart').children[0].children[1].children[0].children[2].children[0].textContent,'Rp 300');
+// Simulate a fresh page startup with both preferences already saved.
+privacyStorage.set('catkeu.hideHomeTotal','1');privacyStorage.set('catkeu.hideHomeCategory','1');
+const reopenFields=new Map(),reopenField=id=>{if(!reopenFields.has(id))reopenFields.set(id,makeNode());return reopenFields.get(id)};
+const reopened={...ctx,$:reopenField};vm.createContext(reopened);vm.runInContext(chartSource,reopened);
+reopened.updateHomeTotals(500,50);reopened.donut([{name:'Kantor',value:500}],500);
+assert.equal(reopenField('total').textContent,'Rp •••••');assert.equal(reopenField('avg').textContent,'Rp •••••');
+assert.equal(reopenField('categoriesChart').children[0].children[1].children[0].children[2].children[0].textContent,'Rp •••••');
+assert.equal(reopenField('toggleTotalVisibility').attrs['aria-pressed'],'true');assert.equal(reopenField('toggleCategoryVisibility').attrs['aria-pressed'],'true');
+console.log('PASS: independent amount visibility, masked values not present in text/ARIA, persistence, data refresh, chart retained.');
 assert.equal(ring.attrs.role,'img');assert.equal(ring.children[1].textContent,'2 kategori');pieChart.children[1].children[0].onclick();assert.equal(calls.at(-1),'Kantor');
 const buckets=[{name:'1 Desember',value:30,start:'2026-12-01'},{name:'2 Desember',value:60,start:'2026-12-02'}];
 ctx.bars('trend',buckets,d=>calls.push(d.name));

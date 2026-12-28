@@ -529,6 +529,19 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .dashboard-filter-done{min-height:44px;margin-top:3px;padding:8px 12px}
 @keyframes filter-enter{from{opacity:.5;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
 
+/* Independent home amount visibility; same theme tokens in all skins. */
+.privacy-toggle{position:relative;display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-width:44px;border-radius:13px;background:var(--soft);color:var(--accent);transition:background .18s ease,transform .18s ease;padding:0}
+.privacy-toggle:active{transform:scale(.94)}
+.privacy-toggle:hover{background:var(--control)}
+.privacy-toggle-hero{position:absolute;right:14px;top:12px;background:#ffffff1c;color:#fff;z-index:2}
+.privacy-toggle-hero:hover{background:#ffffff2b}
+.hero-total-label{padding-right:48px}
+.privacy-eye{position:relative;display:grid;place-items:center;width:25px;height:25px}
+.privacy-eye::before{content:'';position:absolute;width:15px;height:15px;border:1.8px solid currentColor;border-radius:75% 0;transform:rotate(45deg)}
+.privacy-eye>span{width:6px;height:6px;border:1.5px solid currentColor;border-radius:50%;transition:opacity .18s ease}
+.privacy-toggle[aria-pressed="true"] .privacy-eye>span{opacity:0}
+.privacy-toggle[aria-pressed="true"] .privacy-eye::after{content:'';position:absolute;width:24px;height:1.8px;border-radius:2px;background:currentColor;transform:rotate(45deg)}
+@media(prefers-reduced-motion:reduce){.privacy-toggle,.privacy-eye>span{transition:none}}
 /* Chart animation is presentation-only; values and click targets never change. */
 @property --donut-sweep{syntax:"<angle>";inherits:false;initial-value:360deg}
 .category-donut{position:relative;isolation:isolate;width:clamp(126px,44vw,148px);height:auto;aspect-ratio:1}
