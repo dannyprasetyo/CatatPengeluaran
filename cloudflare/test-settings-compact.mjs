@@ -20,7 +20,7 @@ assert.match(header,/header-sun/);assert.match(header,/header-moon/);
 assert.match(css,/settings-menu-row\{[^}]*min-height:52px/);
 assert.match(css,/\.page \.category-drill-row\{min-height:52px/);
 assert.match(css,/\.page \.panel\{padding:12px/);
-assert.ok(sw.includes('catat-private-v45')&&sw.includes('./appearance.js?v=45'));
+assert.ok(sw.includes('catat-private-v46')&&sw.includes('./appearance.js?v=46'));
 const fake=()=>({hidden:false,dataset:{},attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},addEventListener(k,fn){this.listeners[k]=fn}});
 const mode=fake(),summary=fake(),meta=fake(),root=fake(),radios=['teal','classic','blue'].map(value=>({...fake(),value}));
 const store=new Map([['catat.theme','dark'],['catat.skin','blue']]);
@@ -33,7 +33,7 @@ mode.listeners.click();assert.equal(root.dataset.theme,'light');assert.equal(mod
 radios[1].checked=true;radios[1].listeners.change();assert.equal(root.dataset.skin,'classic');assert.equal(summary.textContent,'Ungu');assert.equal(store.get('catat.skin'),'classic');
 const pages=['dashboard','history','insight','settings','categories','settingsTheme','settingsUsers','settingsSync'].map(id=>({...fake(),id}));
 const nav=['dashboard','history','insight','settings'].map(go=>({dataset:{go},classList:{toggle(k,v){this.active=v}}}));
-let calls=[];const context={page:'dashboard',api:{multiuser:true,me:{role:'admin'}},dropdowns:{close(){}},calendars:{close(){}},resetCategoryForm(){},setHistoryFilter(){},setDashboardFilter(){},$:()=>({open:false}),document:{querySelectorAll:q=>q==='.page'?pages:nav},attachments:{refreshStatus(){calls.push('drive')}},loadMembers(){calls.push('users')},window:{scrollTo(){}}};
+let calls=[];const context={importUI:{pending:()=>false,open(){}},page:'dashboard',api:{multiuser:true,me:{role:'admin'}},dropdowns:{close(){}},calendars:{close(){}},resetCategoryForm(){},setHistoryFilter(){},setDashboardFilter(){},$:()=>({open:false}),document:{querySelectorAll:q=>q==='.page'?pages:nav},attachments:{refreshStatus(){calls.push('drive')}},loadMembers(){calls.push('users')},window:{scrollTo(){}}};
 vm.createContext(context);vm.runInContext(app.slice(app.indexOf('function go(p){'),app.indexOf("document.querySelectorAll('[data-go]')")),context);
 for(const p of ['settingsTheme','settingsUsers','settingsSync','categories']){
  context.go(p);assert.equal(pages.find(n=>n.id===p).hidden,false);assert.equal(pages.filter(n=>!n.hidden).length,1);assert.equal(nav[3].classList.active,true);

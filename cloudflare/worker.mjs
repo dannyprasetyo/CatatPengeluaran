@@ -1,3 +1,4 @@
+import {saveImport} from './import-batch.mjs';
 import {saveReceipt} from './receipts.mjs';
 import {DRIVE_SCOPE,configured as driveConfigured,folderId,driveRecord,saveDriveAuth,confirmFolder,listAttachments,uploadAttachment,getAttachment,detachAttachment} from './attachments.mjs';
 import {stageMeta,readStage,stageWrite,activateStage,synchronizeStage,resolveStage} from './staging.mjs';
@@ -93,7 +94,7 @@ async function session(req,env){
  return {id,user:owner(env),multi:false,token:t.access_token}
 }
 async function logout(req,env){const sid=getCookie(req,COOKIE);if(/^[A-Za-z0-9_-]{43}$/.test(sid)){const id=await digest(sid);await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(id).run();if(await enabled(env))await env.DB.prepare('DELETE FROM catkeu_identity WHERE id=?').bind(id).run();}return json({ok:true},200,{'set-cookie':cookie(COOKIE,'',0)})}
-async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))bad(415,'Format permintaan tidak valid.');const text=await req.text();if(text.length>32768)bad(413,'Data terlalu besar.');try{return JSON.parse(text)}catch{bad(400,'Permintaan tidak valid.')}}
+async function body(req,max=32768){if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))bad(415,'Format permintaan tidak valid.');const text=await req.text();if(text.length>max)bad(413,'Data terlalu besar.');try{return JSON.parse(text)}catch{bad(400,'Permintaan tidak valid.')}}
 const INITIAL_CATEGORIES=["Belanja Dapur","Elektronik & Gadget","Hiburan & Game","Hunian & Tagihan","Kantor","Kebutuhan Rumah Tangga","Kesehatan","Makan Utama","Makanan Ringan","Pakaian & Aksesori","Parkir","Pendidikan & Administrasi","Perawatan Diri","Perawatan Kendaraan","Perjalanan & Mudik","Pulsa & Internet","Transportasi"];
 const categorySchema=new WeakSet(),iconSchema=new WeakSet();
 async function initializeSchema(cache,db,fn){
@@ -374,6 +375,11 @@ async function dispatch(req,env){
   if(path==='/api/users'&&['GET','POST','PATCH'].includes(req.method))return await manage(req,env);
   if(path==='/api/subcategories'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await subcategories(req,env);
   if(path==='/api/categories'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await categories(req,env);
+  if(path==='/api/import'&&req.method==='POST'){
+   const auth=await session(req,env);
+   try{return json(await saveImport(env,auth,await body(req,2000000),validatedValues,v=>checkCategory(env,v)))}
+   catch(e){if(e instanceof HttpError)throw e;bad([400,403,409].includes(e.status)?e.status:503,e.status?e.message:'Import belum terkonfirmasi. Coba simpan ulang draft yang sama.')}
+  }
   if(path==='/api/receipts'&&req.method==='POST'){
    const auth=await session(req,env);
    try{return json(await saveReceipt(env,auth,await body(req),validatedValues,v=>checkCategory(env,v)))}
@@ -396,7 +402,7 @@ export class SheetWriter {
 }
 export default {async scheduled(controller,env){if(env.WRITER)await env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(new Request('https://catkeu.internal/cron',{method:'POST'}));},fetch(req,env){
  const path=new URL(req.url).pathname;
- if(env.WRITER&&['/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/subcategories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
- if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/subcategories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
+ if(env.WRITER&&['/api/import','/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/subcategories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
+ if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/import','/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/subcategories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
  return dispatch(req,env);
 }};

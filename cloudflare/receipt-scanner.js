@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 const dataURL=blob=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error('Foto tidak dapat dibaca.'));r.readAsDataURL(blob)});
 let enginePromise;
-function loadEngine(){
+export function loadEngine(){
  if(globalThis.Tesseract)return Promise.resolve(globalThis.Tesseract);
  if(!enginePromise)enginePromise=new Promise((resolve,reject)=>{
   const s=el('script');s.src=new URL('./ocr/tesseract.min.js',import.meta.url).href;

@@ -1,5 +1,5 @@
 // Native values remain the single source of truth; the anchored popover is presentation only.
-const TITLES={period:'Periode',monthChoice:'Bulan',yearChoice:'Tahun',historyMonthChoice:'Bulan',historyYearChoice:'Tahun',dashUser:'Data pengguna',historyUser:'Data pengguna',insightUser:'Data pengguna',historyCat:'Kategori',category:'Kategori',subcategory:'Subkategori',historySubcategory:'Subkategori'};
+const TITLES={importCreator:'Pengguna',importEditCategory:'Kategori',importEditSubcategory:'Subkategori',period:'Periode',monthChoice:'Bulan',yearChoice:'Tahun',historyMonthChoice:'Bulan',historyYearChoice:'Tahun',dashUser:'Data pengguna',historyUser:'Data pengguna',insightUser:'Data pengguna',historyCat:'Kategori',category:'Kategori',subcategory:'Subkategori',historySubcategory:'Subkategori'};
 const GRID=new Set(['monthChoice','yearChoice','historyMonthChoice','historyYearChoice']);
 const SEARCH=new Set(['category','historyCat','subcategory','historySubcategory','account','dashUser','historyUser','insightUser']);
 const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};

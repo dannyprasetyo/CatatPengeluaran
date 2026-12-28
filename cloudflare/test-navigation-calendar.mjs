@@ -17,7 +17,7 @@ function element(tag='div'){
 const id=s=>{if(!ids.has(s))ids.set(s,element());return ids.get(s)};
 const doc={querySelector(){return null}};
 let trail=[],page='dashboard';
-const context={api:{},amountKeypad:{dismiss(){id('amountKeypadDialog').close()}},receiptScanner:{open:()=>id('receiptDialog').open,close(){id('receiptDialog').close()}},editingCategory:null,resetCategoryForm(){context.editingCategory=null;trail.push('cancel-category')},page,$:id,document:doc,working:false,saveJob:null,attachments:{pending:()=>false},
+const context={importUI:{editing:()=>false},api:{},amountKeypad:{dismiss(){id('amountKeypadDialog').close()}},receiptScanner:{open:()=>id('receiptDialog').open,close(){id('receiptDialog').close()}},editingCategory:null,resetCategoryForm(){context.editingCategory=null;trail.push('cancel-category')},page,$:id,document:doc,working:false,saveJob:null,attachments:{pending:()=>false},
  calendars:{close:()=>{id('calendarDialog').close();trail.push('calendar')}},
  dropdowns:{close:()=>{id('choiceSheet').close();trail.push('dropdown')}},
  closeHistoryMenus(){},setHistoryFilter(){id('historyFilterPanel').hidden=true},setHistorySearch(){id('historySearchPanel').hidden=true},setDashboardFilter(){id('dashboardFilterPanel').hidden=true},openIconPicker(){},
