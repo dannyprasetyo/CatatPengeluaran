@@ -21,10 +21,17 @@ export function parseReceipt(raw){
  const date=dateIn(lines.join('\n'));let total=null,rank=0;
  const items=[];
  for(let i=0;i<lines.length;i++){
-  const line=lines[i],tail=line.match(/(?:^|\s)(?:Rp\s*)?(\d[\d.,]*)\s*$/i);
+  const line=lines[i],tail=line.match(/(?:^|[\s:=])(?:Rp\s*)?(\d[\d.,]*)\s*$/i);
+  // Some thermal receipts print the total label and value on separate lines.
+  const label=line.replace(/[:=\s]+$/,'');
+  const totalLabel=/(?:^|\b)(?:grand\s*t[o0]tal|t[o0]tal\s*(?:belanja|bayar|pembayaran|rp)?|jumlah\s*bayar|amount\s*due)\s*$/i;
+  if(totalLabel.test(label)&&!/(sub\s*total|diskon|pajak|item|qty)/i.test(label)&&/^(?:Rp\s*)?\d[\d.,]*$/i.test(lines[i+1]||'')){
+   const amount=receiptMoney(lines[i+1]),priority=/grand|bayar|due|pembayaran/i.test(label)?3:2;
+   if(amount&&priority>=rank){total=amount;rank=priority;i++;continue}
+  }
   if(!tail)continue;const amount=receiptMoney(tail[1]);if(!amount)continue;
   const name=line.slice(0,tail.index).trim().replace(/[:=\s]+$/,'');
-  if(/(?:^|\b)(?:grand\s*total|total\s*(?:belanja|bayar|pembayaran|rp)?|jumlah\s*bayar|amount\s*due)\s*:?\s*$/i.test(name)&&!/(sub\s*total|diskon|pajak|item|qty)/i.test(name)){
+  if(totalLabel.test(name)&&!/(sub\s*total|diskon|pajak|item|qty)/i.test(name)){
    const priority=/grand|bayar|due|pembayaran/i.test(name)?3:2;if(priority>=rank){total=amount;rank=priority;}continue;
   }
   if(!name||exclude.test(name)||dateIn(line)||!/[a-zA-Z]{2}/.test(name)||i===0||/^\d{5,}\s/.test(name)&&name.length<9)continue;

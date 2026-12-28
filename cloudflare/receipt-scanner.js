@@ -1,4 +1,5 @@
 import {compressPhoto} from './attachment-ui.js';
+import {cropRect,prepareReceiptCrop} from './receipt-image.js';
 import {parseReceipt,suggestReceiptCategory,receiptMoney} from './receipt-parser.js';
 import {today,validDate,rowValues,rupiah} from './model.js';
 const $=id=>document.getElementById(id);
@@ -17,12 +18,12 @@ function loadEngine(){
 export function createReceiptScanner({categories,categoryLabel,photoReady,refreshPhoto,save,canOpen,enhanceSelect=()=>{},syncPickers=()=>{}}){
  let photo=null,preview='',mode='nota',items=[],generation=0,worker=null,scanning=false,saving=false,retry=null;
  const dialog=$('receiptDialog');
- let camera=null,cameraVersion=0;
+ let camera=null,cameraVersion=0,cropping=false,rect={x:0,y:0,w:1,h:1},anchor=null,dragId=null;
  const video=$('receiptLiveVideo');
  function stopCamera(){cameraVersion++;camera?.getTracks().forEach(t=>t.stop());camera=null;video.srcObject=null;video.hidden=true;$('receiptLiveActions').hidden=true;$('receiptCameraBtn').disabled=false;}
  const status=(text,error=false)=>{$('receiptStatus').textContent=text;$('receiptStatus').classList.toggle('photo-error',error);$('receiptFeedback').textContent=error?text:''};
  const stopScan=()=>{generation++;scanning=false;const w=worker;worker=null;if(w)void w.terminate().catch(()=>{})};
- function reset(){stopCamera();stopScan();lockReview(false);photo=null;preview='';mode='nota';items=[];retry=null;saving=false;$('receiptPreview').removeAttribute('src');$('receiptPreview').hidden=true;$('receiptReview').hidden=true;$('receiptScanActions').hidden=false;$('receiptPhotoFrame').hidden=false;$('receiptProgress').hidden=true;$('receiptSubmit').hidden=false;$('receiptSubmit').disabled=false;$('receiptSubmit').textContent='Simpan transaksi';$('receiptTotal').value='';$('receiptMerchant').value='';$('receiptDate').value=today();$('receiptDetail').value='';$('receiptAccount').value='';$('receiptText').value='';$('receiptItemList').replaceChildren();status('Ambil foto yang jelas dan tidak terpotong.');syncPickers();}
+ function reset(){stopCamera();stopScan();cropping=false;anchor=null;dragId=null;$('receiptCropPanel').hidden=true;$('receiptFixActions').hidden=true;$('receiptCropImage').removeAttribute('src');lockReview(false);photo=null;$('receiptFixActions').hidden=true;preview='';mode='nota';items=[];retry=null;saving=false;$('receiptPreview').removeAttribute('src');$('receiptPreview').hidden=true;$('receiptReview').hidden=true;$('receiptScanActions').hidden=false;$('receiptPhotoFrame').hidden=false;$('receiptProgress').hidden=true;$('receiptSubmit').hidden=false;$('receiptSubmit').disabled=false;$('receiptSubmit').textContent='Simpan transaksi';$('receiptTotal').value='';$('receiptMerchant').value='';$('receiptDate').value=today();$('receiptDetail').value='';$('receiptAccount').value='';$('receiptText').value='';$('receiptItemList').replaceChildren();status('Ambil foto yang jelas dan tidak terpotong.');syncPickers();}
  function open(){if(!canOpen())return;reset();dialog.showModal();void refreshPhoto().then(()=>{if(dialog.open)updatePhotoOption()});}
  function updatePhotoOption(){const ready=photoReady();$('receiptAttach').disabled=!ready;$('receiptAttach').checked=ready&&!!photo;$('receiptAttachHint').textContent=ready?'Foto disimpan sekali, terhubung ke seluruh transaksi.':'Drive belum terhubung; transaksi dapat disimpan tanpa foto.'}
  function categorySelect(value=''){
@@ -56,25 +57,66 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   renderCategory(suggestReceiptCategory(parsed.merchant,categories()));
   items=parsed.items.map(x=>({...x,category:suggestReceiptCategory(x.name,categories())}));
   renderItems();setMode('nota');updatePhotoOption();$('receiptReview').hidden=false;syncPickers();$('receiptProgress').hidden=true;$('receiptScanActions').hidden=false;
-  status(parsed.total?'Periksa kembali nominal, tanggal, dan kategori.':'Total belum terbaca. Isi atau perbaiki hasil scan.',!parsed.total);
+  status(parsed.total?'Periksa kembali nominal, tanggal, dan kategori.':'Total belum terbaca. Ketuk Perbaiki hasil scan atau isi manual.',!parsed.total);
+ }
+ function renderCrop(){const box=$('receiptCropBox');Object.assign(box.style,{left:rect.x*100+'%',top:rect.y*100+'%',width:rect.w*100+'%',height:rect.h*100+'%'});}
+ function showCrop(){
+  if(!photo||!preview||scanning||saving||retry)return;
+  cropping=true;rect={x:.18,y:.18,w:.64,h:.72};$('receiptCropImage').src=preview;renderCrop();
+  $('receiptCropPanel').hidden=false;$('receiptPhotoFrame').hidden=true;$('receiptFixActions').hidden=true;$('receiptScanActions').hidden=true;$('receiptReview').hidden=true;
+  status('Atur kotak agar hanya bagian nota yang masuk.');$('receiptCropPanel').scrollIntoView?.({block:'start',behavior:'smooth'});
+ }
+ function leaveCrop(){
+  cropping=false;anchor=null;dragId=null;$('receiptCropPanel').hidden=true;$('receiptPhotoFrame').hidden=false;$('receiptFixActions').hidden=!photo;$('receiptScanActions').hidden=false;$('receiptReview').hidden=!photo;
+  status('Periksa hasil OCR atau pindai ulang foto.');
+ }
+ const point=e=>{const r=$('receiptCropTarget').getBoundingClientRect();return {x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
+ $('receiptCropTarget').onpointerdown=e=>{if(!cropping||dragId!==null)return;e.preventDefault();anchor=point(e);dragId=e.pointerId;$('receiptCropTarget').setPointerCapture?.(dragId);};
+ $('receiptCropTarget').onpointermove=e=>{if(dragId!==e.pointerId||!anchor)return;rect=cropRect(anchor,point(e));renderCrop();};
+ $('receiptCropTarget').onpointerup=e=>{if(dragId!==e.pointerId)return;const next=cropRect(anchor,point(e));if(next.w>.025&&next.h>.025)rect=next;else rect={x:0,y:0,w:1,h:1};anchor=null;dragId=null;renderCrop();};
+ $('receiptCropTarget').onpointercancel=()=>{anchor=null;dragId=null;if(rect.w<.025||rect.h<.025)rect={x:0,y:0,w:1,h:1};renderCrop();};
+ $('receiptCropReset').onclick=()=>{rect={x:0,y:0,w:1,h:1};renderCrop();};
+ function cancelCrop(){if(scanning){generation++;scanning=false;}leaveCrop()}
+ $('receiptFix').onclick=showCrop;$('receiptCropCancel').onclick=cancelCrop;
+ $('receiptManualFix').onclick=()=>{$('receiptReview').hidden=false;$('receiptMerchant').scrollIntoView?.({block:'center',behavior:'smooth'});$('receiptMerchant').focus?.()};
+ function beginOcr(){scanning=true;$('receiptProgress').value=0;$('receiptProgress').hidden=false;$('receiptScanActions').hidden=true;$('receiptFixActions').hidden=true;$('receiptReview').hidden=true;}
+ async function recognize(blob,v,refine=false){
+  let localWorker=null;
+  try{
+   const engine=await loadEngine();if(v!==generation)return;
+   status('Memuat mesin OCR…');const base=new URL('./ocr/',import.meta.url);
+   localWorker=await engine.createWorker(['ind','eng'],1,{workerPath:new URL('worker.min.js',base).href,corePath:new URL('core',base).href,langPath:new URL('lang',base).href,workerBlobURL:false,logger:m=>{if(v!==generation)return;if(m.status==='recognizing text'){status('Membaca nota… '+Math.round(m.progress*100)+'%');$('receiptProgress').value=m.progress*100}else status('Menyiapkan OCR…')}});
+   if(v!==generation)return;worker=localWorker;
+   if(refine)await localWorker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+   const result=await localWorker.recognize(blob);if(v!==generation)return;
+   const text=result.data.text||'';
+   // Do not erase previously recognized/edited fields if a retry returns no text.
+   if(refine&&!text.trim()){status('Scan ulang belum menemukan tulisan. Hasil sebelumnya tetap tersedia.',true);$('receiptReview').hidden=false;}
+   else{const account=$('receiptAccount').value;fillReview(text);if(refine)$('receiptAccount').value=account;}
+  }catch(e){if(v===generation){if(!refine)fillReview('');else $('receiptReview').hidden=false;status((e.message||'OCR belum berhasil.')+' Gunakan Perbaiki hasil scan atau isi manual.',true)}}
+  finally{if(localWorker){try{await localWorker.terminate()}catch{}}if(v===generation){worker=null;scanning=false;$('receiptProgress').hidden=true;$('receiptScanActions').hidden=false;$('receiptFixActions').hidden=!photo;}}
  }
  async function scan(file){
   if(!file||saving||retry)return;
-  reset();const v=++generation;scanning=true;let localWorker=null;
-  $('receiptProgress').hidden=false;$('receiptScanActions').hidden=true;status('Menyiapkan foto…');
+  reset();const v=++generation;beginOcr();status('Menyiapkan foto…');
   try{
    const blob=await compressPhoto(file,2600);if(v!==generation)return;
    photo=blob;preview=await dataURL(blob);if(v!==generation)return;
    $('receiptPreview').src=preview;$('receiptPreview').hidden=false;
-   const engine=await loadEngine();if(v!==generation)return;
-   status('Memuat mesin OCR…');
-   const base=new URL('./ocr/',import.meta.url);
-   localWorker=await engine.createWorker(['ind','eng'],1,{workerPath:new URL('worker.min.js',base).href,corePath:new URL('core',base).href,langPath:new URL('lang',base).href,workerBlobURL:false,logger:m=>{if(v!==generation)return;if(m.status==='recognizing text'){status('Membaca nota… '+Math.round(m.progress*100)+'%');$('receiptProgress').value=m.progress*100}else status('Menyiapkan OCR…')}});
-   if(v!==generation)return;worker=localWorker;
-   const result=await localWorker.recognize(blob);if(v!==generation)return;fillReview(result.data.text||'');
-  }catch(e){if(v===generation){if(photo&&preview){fillReview('');status((e.message||'OCR belum berhasil.')+' Koreksi manual atau pilih ulang foto.',true)}else{status((e.message||'Foto belum terbaca.')+' Gunakan Kamera langsung atau File Saya.',true);$('receiptReview').hidden=true}}}
-  finally{if(localWorker){try{await localWorker.terminate()}catch{}}if(v===generation){worker=null;scanning=false;$('receiptProgress').hidden=true;$('receiptScanActions').hidden=false;}}
+   await recognize(blob,v);
+  }catch(e){if(v===generation){status((e.message||'Foto belum terbaca.')+' Gunakan Kamera langsung atau File Saya.',true);$('receiptReview').hidden=true;scanning=false;$('receiptProgress').hidden=true;$('receiptScanActions').hidden=false;}}
  }
+ $('receiptRescan').onclick=async()=>{
+  if(!cropping||scanning||saving||retry)return;
+  if(rect.w<.025||rect.h<.025){status('Kotak terlalu kecil, atur ulang area nota.',true);return;}
+  const v=++generation;scanning=true;$('receiptRescan').disabled=true;status('Memperjelas foto…');
+  try{
+   const blob=await prepareReceiptCrop($('receiptCropImage'),rect,$('receiptEnhance').checked);
+   if(v!==generation)return;
+   leaveCrop();beginOcr();await recognize(blob,v,true);
+  }catch(e){if(v===generation){scanning=false;status(e.message||'Foto belum dapat diproses.',true)}}
+  finally{$('receiptRescan').disabled=false;}
+ };
  function collect(){
   const date=$('receiptDate').value,total=receiptMoney($('receiptTotal').value),account=$('receiptAccount').value.trim(),merchant=$('receiptMerchant').value.trim();
   if(!validDate(date)||!total)throw new Error('Tanggal dan total nota wajib benar.');
@@ -92,7 +134,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   const photoId=photo&&$('receiptAttach').checked?crypto.randomUUID():null;
   return {payload:{id:crypto.randomUUID(),rows,photoId},blob:photoId?photo:null,preview:photoId?preview:null};
  }
- function lockReview(value){$('receiptReview').querySelectorAll('input,select,textarea,button').forEach(x=>{if(x.id!=='receiptSubmit')x.disabled=value});$('receiptScanActions').hidden=value;$('closeReceipt').disabled=value;syncPickers();}
+ function lockReview(value){$('receiptReview').querySelectorAll('input,select,textarea,button').forEach(x=>{if(x.id!=='receiptSubmit')x.disabled=value});$('receiptScanActions').hidden=value;$('receiptFixActions').hidden=value||!photo;$('closeReceipt').disabled=value;syncPickers();}
  async function submit(){
   if(saving||scanning)return;
   let job=retry;try{job ||=collect()}catch(e){status(e.message,true);return}
@@ -101,7 +143,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   catch(e){if(e.status===400){retry=null;lockReview(false);updatePhotoOption()}status(e.message||'Penyimpanan belum terkonfirmasi. Coba lagi dengan nota yang sama.',true)}
   finally{saving=false;$('receiptSubmit').disabled=false;if(retry) $('receiptSubmit').textContent='Coba simpan lagi';}
  }
- function close(){if(saving||retry){status('Selesaikan konfirmasi penyimpanan terlebih dahulu.',true);return}dialog.close();reset()}
+ function close(){if(saving||retry){status('Selesaikan konfirmasi penyimpanan terlebih dahulu.',true);return}if(cropping){cancelCrop();return}dialog.close();reset()}
  $('scanEntry').onclick=open;
  $('closeReceipt').onclick=close;dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  async function startCamera(){

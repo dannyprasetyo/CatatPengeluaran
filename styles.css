@@ -698,3 +698,13 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .receipt-photo-frame:has(video:not([hidden])){max-height:52dvh;min-height:240px}
 .receipt-scan-actions button{display:flex;align-items:center;justify-content:center;gap:7px}
 .receipt-native{grid-column:1/-1;font-size:.8rem}
+
+.receipt-fix-actions{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:8px}
+.receipt-fix-actions button{padding:10px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:.83rem;line-height:1.25}
+.receipt-fix-actions svg{flex-shrink:0}
+.receipt-crop-panel{display:grid;gap:12px}
+.receipt-crop-stage{display:flex;justify-content:center;background:var(--control);border-radius:15px;padding:8px;overflow:hidden}
+.receipt-crop-target{position:relative;display:inline-block;overflow:hidden;max-width:100%;touch-action:none;user-select:none}
+.receipt-crop-target img{display:block;width:auto;height:auto;max-width:100%;max-height:53dvh;object-fit:contain;pointer-events:none}
+.receipt-crop-box{position:absolute;border:2px solid #59ffda;box-shadow:0 0 0 1000px #0008;pointer-events:none}
+.receipt-crop-box:after{content:'';position:absolute;inset:0;border:1px dashed #fff9}
