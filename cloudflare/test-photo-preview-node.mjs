@@ -123,3 +123,9 @@ ui.reset();assert.equal(el('photoViewer').open,false);assert.equal(el('photoView
 assert.equal(el('editorAttachmentList').children.length,0);assert.equal(el('detailAttachmentList').children.length,0);
 assert.match(html,/<dialog id="photoViewer"/);assert.match(html,/<div id="editorAttachmentList"/);
 console.log('PASS: inline full-screen viewer, buttons do not submit, zoom/reset, close preserves originating view, stored image shown in edit, same session image reused, retry and logout cleanup.');
+
+// Provider byte reads both fail, but a permitted stream still supplies the bytes.
+const {compressPhoto}=await import('./attachment-ui.js');
+const streamOnly={type:'image/png',size:sample.byteLength,arrayBuffer:async()=>{throw new DOMException('read failed','NotReadableError')},stream:()=>new Blob([sample]).stream()};
+const recovered=await compressPhoto(streamOnly);assert.equal(recovered.type,'image/jpeg');
+console.log('PASS: Android stream-only file provider fallback.');

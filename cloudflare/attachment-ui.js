@@ -44,17 +44,28 @@ async function decodePhoto(blob){
 }
 export async function compressPhoto(file,maxDimension=1600){
  if(!file||!file.size||file.size>MAX_INPUT)throw new Error('Pilih foto yang tidak kosong dengan ukuran maksimal 25 MB.');
- let bytes;
- // Read immediately while the Android picker grant is fresh. Some providers do not
- // support one of the two reader APIs; never keep the original provider File for upload.
+ let bytes,img,error;
+ // Android document providers may support a different read/decode path. Try only
+ // browser-granted access; materialise the resulting canvas before saving.
  try{bytes=await readFile(file,'readAsArrayBuffer')}catch(first){
+  error=first;
   try{bytes=await file.arrayBuffer()}catch(second){
-   const reason=first?.name==='NotReadableError'||second?.name==='NotReadableError'?' (NotReadableError)':'';
-   throw new Error('HP tidak mengizinkan pembacaan file foto'+reason+'. Unduh/simpan foto ke HP, lalu pilih dari File Saya.')
+   error=second?.name==='NotReadableError'?second:error;
+   if(typeof file.stream==='function')try{bytes=await new Response(file.stream()).arrayBuffer()}catch{}
   }
  }
- if(!bytes.byteLength)throw new Error('Foto kosong atau tidak dapat dibaca. Pilih ulang foto.');
- const src=new Blob([bytes],{type:rasterType(bytes,file.type)}),img=await decodePhoto(src);
+ if(bytes?.byteLength){
+  const src=new Blob([bytes],{type:rasterType(bytes,file.type)});img=await decodePhoto(src);
+ }else if(file instanceof Blob){
+  // A provider might allow native decoding, but refuse byte reads.
+  if(typeof createImageBitmap==='function')try{img=await createImageBitmap(file)}catch{}
+  if(!img)try{img=await loadImage(await readFile(file,'readAsDataURL'))}catch{}
+  if(!img){let url;try{url=URL.createObjectURL(file);img=await loadImage(url)}catch{}finally{if(url)URL.revokeObjectURL(url)}}
+ }
+ if(!img){
+  const reason=error?.name==='NotReadableError'?' (NotReadableError)':'';
+  throw new Error('HP tidak mengizinkan pembacaan file foto'+reason+'. Unduh/simpan foto ke HP, lalu pilih dari File Saya.')
+ }
  try{
   const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
   if(!w||!h)throw new Error('Ukuran foto tidak valid.');

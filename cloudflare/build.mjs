@@ -17,7 +17,7 @@ await writeFile(path.join(dist,'_headers'),`/*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
-  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Permissions-Policy: camera=(self), microphone=(), geolocation=()
 /sw.js
   Cache-Control: no-cache
 `);

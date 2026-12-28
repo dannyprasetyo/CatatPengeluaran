@@ -20,3 +20,23 @@ node('scanEntry').onclick();assert.equal(scanner.open(),true);assert.equal(node(
 scanner.close();assert.equal(scanner.open(),false);assert.equal(node('editor').open,true);assert.equal(node('detail').value,'Draft sebelumnya');
 allowed=false;node('scanEntry').onclick();assert.equal(scanner.open(),false);
 console.log('PASS: manual first, scan beside close, account after description, scan preserves manual draft on cancellation, edit scan guard.');
+
+// Camera can be opened without an Android file-picker token. Stop every track
+// when the scanner is cancelled, permission is denied, or a late request resolves.
+let stopped=0,requested=null;const track={stop(){stopped++}},stream={getTracks:()=>[track]};
+Object.defineProperty(globalThis,'navigator',{value:{mediaDevices:{async getUserMedia(constraints){requested=constraints;return stream}}},configurable:true});
+node('receiptLiveVideo').play=async()=>{};
+allowed=true;node('scanEntry').onclick();await node('receiptCameraBtn').onclick();
+assert.equal(requested.audio,false);assert.equal(requested.video.facingMode.ideal,'environment');
+assert.equal(node('receiptLiveVideo').hidden,false);assert.equal(node('receiptLiveVideo').srcObject,stream);
+assert.equal(node('receiptLiveActions').hidden,false);assert.equal(node('receiptCapture').disabled,false);
+node('receiptCancelCamera').onclick();assert.equal(stopped,1);assert.equal(node('receiptLiveVideo').srcObject,null);assert.equal(node('receiptScanActions').hidden,false);
+await node('receiptCameraBtn').onclick();scanner.close();assert.equal(stopped,2);
+node('scanEntry').onclick();let resolveCamera;navigator.mediaDevices.getUserMedia=()=>new Promise(r=>resolveCamera=r);
+const waiting=node('receiptCameraBtn').onclick();scanner.close();resolveCamera(stream);await waiting;assert.equal(stopped,3);assert.equal(node('receiptLiveVideo').hidden,true);
+node('scanEntry').onclick();navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('Denied','NotAllowedError')};await node('receiptCameraBtn').onclick();assert.equal(node('receiptScanActions').hidden,false);assert.match(node('receiptStatus').textContent,/kamera bawaan HP/);
+let opened=false;node('receiptCamera').click=()=>opened=true;node('receiptNativeCamera').onclick();assert.equal(opened,true);
+scanner.close();
+assert.match(html,/media-src 'self' blob:/);
+assert.match(readFileSync(new URL('../dist/_headers',import.meta.url),'utf8'),/camera=\(self\), microphone=\(\)/);
+console.log('PASS: live rear camera, no microphone, stopped on cancel and close, late stream stopped, permission denied fallback, native camera fallback.');

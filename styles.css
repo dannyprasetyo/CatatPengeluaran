@@ -692,3 +692,9 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 
 /* Compact scan entry beside close, using the active skin. */
 .editor-head-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}.editor-head-actions .icon-btn{flex-shrink:0}.editor-scan{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 12px;font-size:.85rem;white-space:nowrap}.editor-scan svg{flex-shrink:0}#editor .sheet-head h2{min-width:0}@media(max-width:350px){.editor-head-actions{gap:5px}.editor-scan{padding:8px}.editor-scan svg{width:16px;height:16px}#editor .sheet-head h2{font-size:1.1rem}}
+
+/* Live receipt camera: a camera frame captured into a local canvas, no file-provider grant needed. */
+.receipt-photo-frame video{width:100%;max-height:52dvh;object-fit:contain;background:#000;display:block}
+.receipt-photo-frame:has(video:not([hidden])){max-height:52dvh;min-height:240px}
+.receipt-scan-actions button{display:flex;align-items:center;justify-content:center;gap:7px}
+.receipt-native{grid-column:1/-1;font-size:.8rem}
