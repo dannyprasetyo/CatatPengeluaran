@@ -1,6 +1,6 @@
 import {compressPhoto} from './attachment-ui.js';
-import {cropRect,prepareReceiptCrop} from './receipt-image.js';
-import {parseReceipt,suggestReceiptCategory,receiptMoney} from './receipt-parser.js';
+import {cropRect,prepareReceiptCrop,receiptImage,autoReceiptCrop} from './receipt-image.js';
+import {parseReceipt,suggestReceiptCategory,receiptMoney,chooseReceiptReading,strongReceiptReading} from './receipt-parser.js';
 import {today,validDate,rowValues,rupiah} from './model.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
@@ -18,12 +18,13 @@ function loadEngine(){
 export function createReceiptScanner({categories,categoryLabel,photoReady,refreshPhoto,save,canOpen,enhanceSelect=()=>{},syncPickers=()=>{}}){
  let photo=null,preview='',mode='nota',items=[],generation=0,worker=null,scanning=false,saving=false,retry=null;
  const dialog=$('receiptDialog');
+ let suggestedCrop=null;
  let camera=null,cameraVersion=0,cropping=false,rect={x:0,y:0,w:1,h:1},anchor=null,dragId=null;
  const video=$('receiptLiveVideo');
  function stopCamera(){cameraVersion++;camera?.getTracks().forEach(t=>t.stop());camera=null;video.srcObject=null;video.hidden=true;$('receiptLiveActions').hidden=true;$('receiptCameraBtn').disabled=false;}
  const status=(text,error=false)=>{$('receiptStatus').textContent=text;$('receiptStatus').classList.toggle('photo-error',error);$('receiptFeedback').textContent=error?text:''};
  const stopScan=()=>{generation++;scanning=false;const w=worker;worker=null;if(w)void w.terminate().catch(()=>{})};
- function reset(){stopCamera();stopScan();cropping=false;anchor=null;dragId=null;$('receiptCropPanel').hidden=true;$('receiptFixActions').hidden=true;$('receiptCropImage').removeAttribute('src');lockReview(false);photo=null;$('receiptFixActions').hidden=true;preview='';mode='nota';items=[];retry=null;saving=false;$('receiptPreview').removeAttribute('src');$('receiptPreview').hidden=true;$('receiptReview').hidden=true;$('receiptScanActions').hidden=false;$('receiptPhotoFrame').hidden=false;$('receiptProgress').hidden=true;$('receiptSubmit').hidden=false;$('receiptSubmit').disabled=false;$('receiptSubmit').textContent='Simpan transaksi';$('receiptTotal').value='';$('receiptMerchant').value='';$('receiptDate').value=today();$('receiptDetail').value='';$('receiptAccount').value='';$('receiptText').value='';$('receiptItemList').replaceChildren();status('Ambil foto yang jelas dan tidak terpotong.');syncPickers();}
+ function reset(){stopCamera();stopScan();suggestedCrop=null;cropping=false;anchor=null;dragId=null;$('receiptCropPanel').hidden=true;$('receiptFixActions').hidden=true;$('receiptCropImage').removeAttribute('src');lockReview(false);photo=null;$('receiptFixActions').hidden=true;preview='';mode='nota';items=[];retry=null;saving=false;$('receiptPreview').removeAttribute('src');$('receiptPreview').hidden=true;$('receiptReview').hidden=true;$('receiptScanActions').hidden=false;$('receiptPhotoFrame').hidden=false;$('receiptProgress').hidden=true;$('receiptSubmit').hidden=false;$('receiptSubmit').disabled=false;$('receiptSubmit').textContent='Simpan transaksi';$('receiptTotal').value='';$('receiptMerchant').value='';$('receiptDate').value=today();$('receiptDetail').value='';$('receiptAccount').value='';$('receiptText').value='';$('receiptItemList').replaceChildren();status('Ambil foto yang jelas dan tidak terpotong.');syncPickers();}
  function open(){if(!canOpen())return;reset();dialog.showModal();void refreshPhoto().then(()=>{if(dialog.open)updatePhotoOption()});}
  function updatePhotoOption(){const ready=photoReady();$('receiptAttach').disabled=!ready;$('receiptAttach').checked=ready&&!!photo;$('receiptAttachHint').textContent=ready?'Foto disimpan sekali, terhubung ke seluruh transaksi.':'Drive belum terhubung; transaksi dapat disimpan tanpa foto.'}
  function categorySelect(value=''){
@@ -62,7 +63,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
  function renderCrop(){const box=$('receiptCropBox');Object.assign(box.style,{left:rect.x*100+'%',top:rect.y*100+'%',width:rect.w*100+'%',height:rect.h*100+'%'});}
  function showCrop(){
   if(!photo||!preview||scanning||saving||retry)return;
-  cropping=true;rect={x:.18,y:.18,w:.64,h:.72};$('receiptCropImage').src=preview;renderCrop();
+  cropping=true;rect=suggestedCrop||{x:.18,y:.18,w:.64,h:.72};$('receiptCropImage').src=preview;renderCrop();
   $('receiptCropPanel').hidden=false;$('receiptPhotoFrame').hidden=true;$('receiptFixActions').hidden=true;$('receiptScanActions').hidden=true;$('receiptReview').hidden=true;
   status('Atur kotak agar hanya bagian nota yang masuk.');$('receiptCropPanel').scrollIntoView?.({block:'start',behavior:'smooth'});
  }
@@ -80,19 +81,48 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
  $('receiptFix').onclick=showCrop;$('receiptCropCancel').onclick=cancelCrop;
  $('receiptManualFix').onclick=()=>{$('receiptReview').hidden=false;$('receiptMerchant').scrollIntoView?.({block:'center',behavior:'smooth'});$('receiptMerchant').focus?.()};
  function beginOcr(){scanning=true;$('receiptProgress').value=0;$('receiptProgress').hidden=false;$('receiptScanActions').hidden=true;$('receiptFixActions').hidden=true;$('receiptReview').hidden=true;}
- async function recognize(blob,v,refine=false){
-  let localWorker=null;
+ async function recognize(blob,v,refine=false,selectedRegion=null,enhance=true){
+  let localWorker=null,pass=1;const readings=[];
   try{
    const engine=await loadEngine();if(v!==generation)return;
    status('Memuat mesin OCR…');const base=new URL('./ocr/',import.meta.url);
-   localWorker=await engine.createWorker(['ind','eng'],1,{workerPath:new URL('worker.min.js',base).href,corePath:new URL('core',base).href,langPath:new URL('lang',base).href,workerBlobURL:false,logger:m=>{if(v!==generation)return;if(m.status==='recognizing text'){status('Membaca nota… '+Math.round(m.progress*100)+'%');$('receiptProgress').value=m.progress*100}else status('Menyiapkan OCR…')}});
+   localWorker=await engine.createWorker(['ind','eng'],1,{workerPath:new URL('worker.min.js',base).href,corePath:new URL('core',base).href,langPath:new URL('lang',base).href,workerBlobURL:false,logger:m=>{if(v!==generation)return;if(m.status==='recognizing text'){status('Membaca nota · percobaan '+pass+'/3 · '+Math.round(m.progress*100)+'%');$('receiptProgress').value=(pass-1)*100/3+m.progress*100/3}else status('Menyiapkan OCR…')}});
    if(v!==generation)return;worker=localWorker;
-   if(refine)await localWorker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
-   const result=await localWorker.recognize(blob);if(v!==generation)return;
-   const text=result.data.text||'';
-   // Do not erase previously recognized/edited fields if a retry returns no text.
-   if(refine&&!text.trim()){status('Scan ulang belum menemukan tulisan. Hasil sebelumnya tetap tersedia.',true);$('receiptReview').hidden=false;}
-   else{const account=$('receiptAccount').value;fillReview(text);if(refine)$('receiptAccount').value=account;}
+   async function read(input,psm){
+    if(v!==generation)return;
+    status('Membaca nota · percobaan '+pass+'/3');
+    await localWorker.setParameters({tessedit_pageseg_mode:String(psm),preserve_interword_spaces:'1',user_defined_dpi:'300'});
+    const result=await localWorker.recognize(input);if(v===generation)readings.push({text:result.data.text||'',confidence:result.data.confidence});
+   }
+   await read(blob,refine?6:3);
+   if(v!==generation)return;
+   let best=chooseReceiptReading(readings);
+   if(!strongReceiptReading(best)){
+    // Reuse one worker, and only run more passes when the first result is weak.
+    // A guessed paper region is never trusted as the only OCR input.
+    let image=null,region=selectedRegion||{x:0,y:0,w:1,h:1};
+    try{image=await receiptImage(preview);if(v!==generation)return;if(!selectedRegion){suggestedCrop=autoReceiptCrop(image);if(suggestedCrop)region=suggestedCrop;}}catch{}
+    if(v!==generation)return;
+    for(const [psm,filter] of [[6,true],[11,'adaptive']]){
+     pass++;
+     let input=blob;
+     try{if(image)input=await prepareReceiptCrop(image,region,enhance?filter:false);}catch{}
+     if(v!==generation)return;
+     try{await read(input,psm)}catch{}
+     if(v!==generation)return;
+     best=chooseReceiptReading(readings);
+     if(strongReceiptReading(best))break;
+    }
+   }
+   if(v!==generation)return;
+   if(refine&&!best.text.trim()){status('Scan ulang belum menemukan tulisan. Hasil sebelumnya tetap tersedia.',true);$('receiptReview').hidden=false;}
+   else{
+    const account=$('receiptAccount').value;fillReview(best.text);if(refine)$('receiptAccount').value=account;
+    if(best.conflict){
+     $('receiptTotal').value='';updateTotals();
+     status('Hasil pembacaan berbeda: '+best.amounts.map(rupiah).join(' / ')+'. Isi total yang benar berdasarkan foto.',true);
+    }else if(best.parsed.total&&best.confidence<82)status('Total terdeteksi, tetapi kualitas pembacaan belum tinggi. Periksa angka pada foto sebelum simpan.',true);
+   }
   }catch(e){if(v===generation){if(!refine)fillReview('');else $('receiptReview').hidden=false;status((e.message||'OCR belum berhasil.')+' Gunakan Perbaiki hasil scan atau isi manual.',true)}}
   finally{if(localWorker){try{await localWorker.terminate()}catch{}}if(v===generation){worker=null;scanning=false;$('receiptProgress').hidden=true;$('receiptScanActions').hidden=false;$('receiptFixActions').hidden=!photo;}}
  }
@@ -100,7 +130,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   if(!file||saving||retry)return;
   reset();const v=++generation;beginOcr();status('Menyiapkan foto…');
   try{
-   const blob=await compressPhoto(file,2600);if(v!==generation)return;
+   const blob=await compressPhoto(file,3400);if(v!==generation)return;
    photo=blob;preview=await dataURL(blob);if(v!==generation)return;
    $('receiptPreview').src=preview;$('receiptPreview').hidden=false;
    await recognize(blob,v);
@@ -113,7 +143,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   try{
    const blob=await prepareReceiptCrop($('receiptCropImage'),rect,$('receiptEnhance').checked);
    if(v!==generation)return;
-   leaveCrop();beginOcr();await recognize(blob,v,true);
+   const selected={...rect},enhance=$('receiptEnhance').checked;leaveCrop();beginOcr();await recognize(blob,v,true,selected,enhance);
   }catch(e){if(v===generation){scanning=false;status(e.message||'Foto belum dapat diproses.',true)}}
   finally{$('receiptRescan').disabled=false;}
  };
@@ -152,7 +182,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   status('Membuka kamera… Izinkan akses kamera jika diminta.');
   try{
    if(!navigator.mediaDevices?.getUserMedia)throw new Error('Kamera langsung tidak tersedia.');
-   const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1920}}});
+   const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}}});
    if(session!==cameraVersion||!dialog.open){stream.getTracks().forEach(t=>t.stop());return;}
    camera=stream;video.srcObject=stream;video.hidden=false;$('receiptScanActions').hidden=true;$('receiptLiveActions').hidden=false;$('receiptCapture').disabled=true;
    await video.play();
@@ -164,7 +194,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   if(!camera||!video.videoWidth||!video.videoHeight){status('Tunggu kamera siap.',true);return;}
   const session=cameraVersion;$('receiptCapture').disabled=true;
   try{
-   const canvas=document.createElement('canvas'),ratio=Math.min(1,2600/Math.max(video.videoWidth,video.videoHeight));
+   const canvas=document.createElement('canvas'),ratio=Math.min(1,3400/Math.max(video.videoWidth,video.videoHeight));
    canvas.width=Math.max(1,Math.round(video.videoWidth*ratio));canvas.height=Math.max(1,Math.round(video.videoHeight*ratio));
    const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)throw Error('Kamera belum siap.');
    ctx.drawImage(video,0,0,canvas.width,canvas.height);

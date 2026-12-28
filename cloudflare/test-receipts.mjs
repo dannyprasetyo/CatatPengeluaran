@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {initStage,readStage,stageMeta} from './staging.mjs';
 import {saveReceipt} from './receipts.mjs';
-import {parseReceipt,receiptMoney,suggestReceiptCategory} from '../dist/receipt-parser.js';
+import {parseReceipt,receiptMoney,suggestReceiptCategory,chooseReceiptReading,strongReceiptReading} from '../dist/receipt-parser.js';
 import {rowValues} from '../model.js';
 let sample=parseReceipt('INDOMARET\n28/12/2026\nSUSU 18.000\nROTI 15.000\nSABUN 12.000\nSUBTOTAL 45.000\nTOTAL 45.000\nTUNAI 50.000\nKEMBALI 5.000');
 assert.equal(sample.total,45000);assert.equal(sample.date,'2026-12-28');assert.equal(sample.items.length,3);assert.equal(sample.items.reduce((a,b)=>a+b.amount,0),45000);
@@ -22,3 +22,13 @@ await assert.rejects(saveReceipt(env,auth,{id:id(),rows:[row('Baru',500),payload
 assert.equal(db.prepare('SELECT count(*) n FROM catkeu_stage_rows').get().n,2);assert.equal(db.prepare('SELECT count(*) n FROM catkeu_receipt_batches').get().n,1);
 await assert.rejects(saveReceipt(env,auth,{id:id(),rows:[{...row('Baru',500),values:[1,'Tidak terdaftar','X',500,'','']}]},validate,check),{status:400});
 console.log('PASS: receipt parsing, categories, atomic multitransaction insert, identity, shared links, idempotency and rollback.');
+
+const good={text:'SOTO AYAM\n28/12/2026\nSOTO 15.000\nTEH 5.000\nGrand Total:20.000',confidence:91};
+const selected=chooseReceiptReading([{text:'random text',confidence:96},good]);assert.equal(selected.parsed.total,20000);assert.equal(strongReceiptReading(selected),true);
+const conflict=chooseReceiptReading([good,{text:'SOTO AYAM\nGrand Total: 28.000',confidence:90}]);assert.equal(conflict.conflict,true);assert.equal(strongReceiptReading(conflict),false);assert.deepEqual(conflict.amounts,[20000,28000]);
+const split=parseReceipt('SOTO AYAM\nSoto Ayam Bungkus\n1 x @15.000 15.000\nTEH\n2 x @2.500 5.000\nTOTAL TAGIHAN:20.000');
+assert.deepEqual(split.items,[{name:'Soto Ayam Bungkus',amount:15000},{name:'TEH',amount:5000}]);assert.equal(split.total,20000);
+console.log('PASS: confidence-aware multi-pass candidate ranking, disagreement warning, thermal receipt split product lines.');
+
+assert.equal(parseReceipt('SOTO AYAM\nGrand Total: Rp. 30 800').total,30800);
+assert.equal(parseReceipt('SOTO AYAM\nGrand Total: Rp. 30.800').total,30800);
