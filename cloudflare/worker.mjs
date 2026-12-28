@@ -1,3 +1,4 @@
+import {saveReceipt} from './receipts.mjs';
 import {DRIVE_SCOPE,configured as driveConfigured,folderId,driveRecord,saveDriveAuth,confirmFolder,listAttachments,uploadAttachment,getAttachment,detachAttachment} from './attachments.mjs';
 import {stageMeta,readStage,stageWrite,activateStage,synchronizeStage,resolveStage} from './staging.mjs';
 import {isCategoryIcon} from '../category-icons.js';
@@ -332,6 +333,11 @@ async function dispatch(req,env){
   if(path==='/api/migrate'&&req.method==='POST')return await migrate(req,env);
   if(path==='/api/users'&&['GET','POST','PATCH'].includes(req.method))return await manage(req,env);
   if(path==='/api/categories'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await categories(req,env);
+  if(path==='/api/receipts'&&req.method==='POST'){
+   const auth=await session(req,env);
+   try{return json(await saveReceipt(env,auth,await body(req),validatedValues,v=>checkCategory(env,v)))}
+   catch(e){if(e instanceof HttpError)throw e;bad([400,403,409].includes(e.status)?e.status:503,e.status?e.message:'Nota belum terkonfirmasi. Coba kembali dengan draft yang sama.')}
+  }
   if(path==='/api/transactions'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await transactions(req,env);
   return json({error:'Rute tidak ditemukan.'},404);
  }catch(e){const status=e instanceof HttpError?e.status:503;return json({error:e instanceof HttpError?e.message:'Layanan sementara tidak tersedia.'},status,status===401?{'set-cookie':cookie(COOKIE,'',0)}:{})}
@@ -349,7 +355,7 @@ export class SheetWriter {
 }
 export default {async scheduled(controller,env){if(env.WRITER)await env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(new Request('https://catkeu.internal/cron',{method:'POST'}));},fetch(req,env){
  const path=new URL(req.url).pathname;
- if(env.WRITER&&['/api/transactions','/api/migrate','/api/users','/api/categories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
- if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/transactions','/api/migrate','/api/users','/api/categories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
+ if(env.WRITER&&['/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
+ if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
  return dispatch(req,env);
 }};

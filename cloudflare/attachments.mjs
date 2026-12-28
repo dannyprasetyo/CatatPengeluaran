@@ -1,3 +1,4 @@
+import {initReceipts} from './receipts.mjs';
 // Photo metadata references existing stable D1 transaction IDs; spreadsheet columns remain untouched.
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DRIVE_ID=/^[A-Za-z0-9_-]{10,200}$/;
@@ -9,6 +10,7 @@ export const folderId=env=>DRIVE_ID.test(env.GOOGLE_DRIVE_FOLDER_ID||'')?env.GOO
 export function configured(env){return !!(folderId(env)&&env.GOOGLE_PICKER_API_KEY&&env.GOOGLE_CLIENT_ID)}
 export async function initAttachments(env){
  if(schemas.has(env.DB))return;
+ await initReceipts(env);
  await env.DB.batch([
   env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_drive_auth (id INTEGER PRIMARY KEY CHECK(id=1), refresh_token TEXT NOT NULL, access_token TEXT NOT NULL, expires INTEGER NOT NULL, folder TEXT NOT NULL DEFAULT \'\')'),
   env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_attachments (id TEXT PRIMARY KEY, tx_id TEXT NOT NULL, drive_id TEXT NOT NULL UNIQUE, state TEXT NOT NULL CHECK(state IN (\'pending\',\'ready\')), created INTEGER NOT NULL)'),
@@ -47,7 +49,7 @@ async function liveTransaction(env,auth,id,write=false){
 }
 export async function listAttachments(env,auth,tx){
  await initAttachments(env);await liveTransaction(env,auth,tx);
- const {results}=await stmt(env,"SELECT id,created,state FROM catkeu_attachments WHERE tx_id=? ORDER BY created,id",tx).all();
+ const {results}=await stmt(env,"SELECT id,created,state FROM catkeu_attachments WHERE tx_id=? AND id NOT IN (SELECT photo_id FROM catkeu_receipt_batches WHERE photo_id IS NOT NULL) UNION ALL SELECT a.id,a.created,a.state FROM catkeu_attachments a JOIN catkeu_receipt_links l ON l.photo_id=a.id WHERE l.tx_id=? ORDER BY created,id",tx,tx).all();
  return results;
 }
 async function jpeg(req){
@@ -70,11 +72,13 @@ export async function uploadAttachment(env,auth,tx,id,req,token){
  if(!ID.test(id||''))throw error(400,'ID lampiran tidak valid.');
  await initAttachments(env);await liveTransaction(env,auth,tx,true);
  const bytes=await jpeg(req),folder=folderId(env);
+ const receipt=await stmt(env,'SELECT primary_tx FROM catkeu_receipt_batches WHERE photo_id=?',id).first();
+ if(receipt&&receipt.primary_tx!==tx)throw error(403,'Foto nota hanya dapat diunggah melalui transaksi utama.');
  let record=await stmt(env,'SELECT * FROM catkeu_attachments WHERE id=?',id).first();
  if(record&&record.tx_id!==tx)throw error(409,'ID lampiran sudah digunakan.');
  if(!record){
-  const count=await stmt(env,'SELECT COUNT(*) AS n FROM catkeu_attachments WHERE tx_id=?',tx).first();
-  if(count.n>=MAX_COUNT)throw error(409,'Maksimal tiga foto per transaksi.');
+  const linked=await listAttachments(env,auth,tx);
+  if(linked.length>=MAX_COUNT)throw error(409,'Maksimal tiga foto per transaksi.');
   const generated=await (await driveRequest(token,'drive/v3/files/generateIds?count=1&space=drive&type=files')).json(),drive=generated.ids?.[0];
   if(!DRIVE_ID.test(drive||''))throw error(502,'ID penyimpanan foto tidak valid.');
   await stmt(env,"INSERT INTO catkeu_attachments (id,tx_id,drive_id,state,created) SELECT ?,?,?,'pending',? WHERE (SELECT COUNT(*) FROM catkeu_attachments WHERE tx_id=?)<3 ON CONFLICT(id) DO NOTHING",id,tx,drive,Date.now(),tx).run();
@@ -96,7 +100,7 @@ export async function uploadAttachment(env,auth,tx,id,req,token){
 export async function getAttachment(env,auth,tx,id,token){
  await initAttachments(env);await liveTransaction(env,auth,tx);
  if(!ID.test(id||''))throw error(400,'ID foto tidak valid.');
- const record=await stmt(env,"SELECT * FROM catkeu_attachments WHERE id=? AND tx_id=? AND state='ready'",id,tx).first();
+ const record=await stmt(env,"SELECT * FROM catkeu_attachments WHERE id=? AND state='ready' AND ((tx_id=? AND id NOT IN (SELECT photo_id FROM catkeu_receipt_batches WHERE photo_id IS NOT NULL)) OR EXISTS (SELECT 1 FROM catkeu_receipt_links WHERE photo_id=catkeu_attachments.id AND tx_id=?))",id,tx,tx).first();
  if(!record)throw error(404,'Lampiran tidak ditemukan.');
  const meta=await fileMeta(token,record.drive_id);
  if(!matching(meta,record,folderId(env)))throw error(404,'Foto tidak tersedia dalam folder Lampiran CatKeu.');
@@ -108,5 +112,7 @@ export async function getAttachment(env,auth,tx,id,token){
 export async function detachAttachment(env,auth,tx,id){
  await initAttachments(env);await liveTransaction(env,auth,tx,true);
  if(!ID.test(id||''))throw error(400,'ID lampiran tidak valid.');
- await stmt(env,'DELETE FROM catkeu_attachments WHERE id=? AND tx_id=?',id,tx).run();
+ const shared=await stmt(env,'SELECT id FROM catkeu_receipt_batches WHERE photo_id=?',id).first();
+ if(shared)await stmt(env,'DELETE FROM catkeu_receipt_links WHERE photo_id=? AND tx_id=?',id,tx).run();
+ else await stmt(env,'DELETE FROM catkeu_attachments WHERE id=? AND tx_id=?',id,tx).run();
 }

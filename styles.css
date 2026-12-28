@@ -666,3 +666,30 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .calendar-trigger-icon:before{content:'';position:absolute;left:0;right:0;top:4px;border-top:1.7px solid currentColor}
 .calendar-trigger-icon:after{content:'';position:absolute;width:8px;height:5px;top:-3px;left:3px;border-left:1.7px solid currentColor;border-right:1.7px solid currentColor}
 .calendar-trigger{font-variant-numeric:tabular-nums}
+
+/* Scan nota: compact selection sheet and editable OCR review. */
+.receipt-method-dialog{max-width:560px}
+.receipt-methods,.receipt-review,.receipt-fields,.receipt-items{display:grid;gap:12px}
+.receipt-method{display:grid;grid-template-columns:48px minmax(0,1fr) 14px;align-items:center;gap:12px;width:100%;text-align:left;padding:14px;border-radius:16px;border:1px solid var(--line);background:var(--control);color:var(--text)}
+.receipt-method strong,.receipt-method small{display:block}.receipt-method small{margin-top:5px;color:var(--muted);font-weight:400}
+.receipt-method-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:var(--soft);color:var(--accent);font-size:1.65rem}
+.receipt-dialog{display:grid;gap:14px;max-height:95dvh}.receipt-dialog:not([open]){display:none}
+.receipt-photo-frame{position:relative;min-height:190px;max-height:260px;display:grid;place-items:center;overflow:hidden;border:1px dashed var(--line);background:var(--control);border-radius:18px}
+.receipt-photo-frame img{display:block;width:100%;max-height:260px;object-fit:contain}
+.receipt-corners{position:absolute;inset:14px;border:2px dashed var(--accent);border-radius:12px;pointer-events:none;opacity:.65}
+.receipt-photo-frame:has(img:not([hidden])) .receipt-corners{display:none}
+.receipt-scan-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#receiptFilesBtn{grid-column:1/-1}
+#receiptProgress{width:100%;accent-color:var(--accent)}
+.receipt-mode{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:var(--control);padding:4px;border-radius:14px}
+.receipt-mode button{background:transparent;color:var(--muted);min-height:44px;border-radius:11px;font-weight:700}
+.receipt-mode button[aria-pressed="true"]{background:var(--accent);color:var(--surface)}
+.receipt-item{display:grid;gap:9px;border:1px solid var(--line);border-radius:15px;padding:11px;background:var(--control)}
+.receipt-item-head{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px}
+.receipt-remove{color:var(--feedback-error);background:var(--surface);border:1px solid var(--line);border-radius:12px;font-size:1.3rem}
+.receipt-sum{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--text)}
+.receipt-warning{border:1px solid var(--line);padding:12px;border-radius:12px;color:var(--feedback-error);font-size:.85rem;line-height:1.5}
+.receipt-attach{display:flex;gap:11px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:14px}
+.receipt-attach input{width:20px;height:20px;min-height:0;accent-color:var(--accent);margin:2px 0 0}
+.receipt-attach small{display:block;margin-top:5px;font-weight:400}
+.receipt-raw{color:var(--muted);font-size:.85rem}.receipt-raw textarea,.receipt-raw button{margin-top:8px;width:100%}

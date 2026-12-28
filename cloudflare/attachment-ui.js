@@ -42,7 +42,7 @@ async function decodePhoto(blob){
   throw new Error('Format foto tidak bisa dibuka di perangkat ini. Coba foto JPG, PNG, atau WebP; untuk HEIC/HEIF, konversi ke JPG dahulu.')
  }finally{URL.revokeObjectURL(url)}
 }
-export async function compressPhoto(file){
+export async function compressPhoto(file,maxDimension=1600){
  if(!file||!file.size||file.size>MAX_INPUT)throw new Error('Pilih foto yang tidak kosong dengan ukuran maksimal 25 MB.');
  let bytes;
  // Read immediately while the Android picker grant is fresh. Some providers do not
@@ -58,7 +58,7 @@ export async function compressPhoto(file){
  try{
   const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
   if(!w||!h)throw new Error('Ukuran foto tidak valid.');
-  const ratio=Math.min(1,1600/Math.max(w,h)),c=document.createElement('canvas');
+  const ratio=Math.min(1,maxDimension/Math.max(w,h)),c=document.createElement('canvas');
   c.width=Math.max(1,Math.round(w*ratio));c.height=Math.max(1,Math.round(h*ratio));
   const ctx=c.getContext('2d',{alpha:false});if(!ctx)throw new Error('Kompresi foto tidak tersedia.');
   ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
@@ -307,5 +307,5 @@ export function createAttachmentUI(getApi,toast,canEdit){
  }
  $('transactionDetail').addEventListener('close',()=>{detailTx=null;detailVersion++;if(viewerItem?.scope==='detail')closeViewer()});
  $('editor').addEventListener('close',()=>{if(viewerItem?.scope==='editor')closeViewer()});
- return {refreshStatus,reset,prepareEditor,canSubmit,capture,enqueue,showDetail,pending}
+ return {refreshStatus,reset,prepareEditor,canSubmit,capture,enqueue,showDetail,pending,isReady:()=>ready}
 }

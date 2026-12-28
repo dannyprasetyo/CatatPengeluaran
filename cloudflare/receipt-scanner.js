@@ -1,0 +1,114 @@
+import {compressPhoto} from './attachment-ui.js';
+import {parseReceipt,suggestReceiptCategory,receiptMoney} from './receipt-parser.js';
+import {today,validDate,rowValues,rupiah} from './model.js';
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
+const dataURL=blob=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error('Foto tidak dapat dibaca.'));r.readAsDataURL(blob)});
+let enginePromise;
+function loadEngine(){
+ if(globalThis.Tesseract)return Promise.resolve(globalThis.Tesseract);
+ if(!enginePromise)enginePromise=new Promise((resolve,reject)=>{
+  const s=el('script');s.src=new URL('./ocr/tesseract.min.js',import.meta.url).href;
+  s.onload=()=>globalThis.Tesseract?resolve(globalThis.Tesseract):reject(new Error('OCR belum tersedia.'));
+  s.onerror=()=>{s.remove();reject(new Error('Mesin OCR belum dapat diunduh. Periksa jaringan.'))};document.head.append(s);
+ }).catch(e=>{enginePromise=null;throw e});
+ return enginePromise;
+}
+export function createReceiptScanner({categories,categoryLabel,photoReady,refreshPhoto,save,manual,canOpen,toast,enhanceSelect=()=>{},syncPickers=()=>{}}){
+ let photo=null,preview='',mode='nota',items=[],generation=0,worker=null,scanning=false,saving=false,retry=null;
+ const dialog=$('receiptDialog'),menu=$('addMethodDialog');
+ const status=(text,error=false)=>{$('receiptStatus').textContent=text;$('receiptStatus').classList.toggle('photo-error',error);$('receiptFeedback').textContent=error?text:''};
+ const stopScan=()=>{generation++;scanning=false;const w=worker;worker=null;if(w)void w.terminate().catch(()=>{})};
+ function reset(){stopScan();lockReview(false);photo=null;preview='';mode='nota';items=[];retry=null;saving=false;$('receiptPreview').removeAttribute('src');$('receiptPreview').hidden=true;$('receiptReview').hidden=true;$('receiptScanActions').hidden=false;$('receiptPhotoFrame').hidden=false;$('receiptProgress').hidden=true;$('receiptSubmit').hidden=false;$('receiptSubmit').disabled=false;$('receiptSubmit').textContent='Simpan transaksi';$('receiptTotal').value='';$('receiptMerchant').value='';$('receiptDate').value=today();$('receiptDetail').value='';$('receiptAccount').value='';$('receiptText').value='';$('receiptItemList').replaceChildren();status('Ambil foto yang jelas dan tidak terpotong.');syncPickers();}
+ function openMenu(){if(!canOpen(false))return;menu.showModal()}
+ function open(){if(!canOpen(true))return;menu.close();reset();dialog.showModal();void refreshPhoto().then(()=>{if(dialog.open)updatePhotoOption()});}
+ function updatePhotoOption(){const ready=photoReady();$('receiptAttach').disabled=!ready;$('receiptAttach').checked=ready&&!!photo;$('receiptAttachHint').textContent=ready?'Foto disimpan sekali, terhubung ke seluruh transaksi.':'Drive belum terhubung; transaksi dapat disimpan tanpa foto.'}
+ function categorySelect(value=''){
+  const select=el('select','receipt-category');select.setAttribute('aria-label','Kategori');
+  select.append(new Option('Pilih kategori',''),...categories().map(c=>new Option(categoryLabel(c),c)));select.value=categories().includes(value)?value:'';return select;
+ }
+ function renderCategory(value){const select=categorySelect(value);select.id='receiptSingleCategory';$('receiptCategoryWrap').replaceChildren(select);enhanceSelect(select)}
+ function renderItems(){
+  $('receiptItemList').replaceChildren(...items.map((item,index)=>{
+   const card=el('div','receipt-item'),head=el('div','receipt-item-head'),name=el('input'),remove=el('button','receipt-remove','×');
+   name.value=item.name;name.placeholder='Deskripsi barang';name.maxLength=140;name.setAttribute('aria-label','Nama barang '+(index+1));name.oninput=()=>item.name=name.value;
+   remove.type='button';remove.setAttribute('aria-label','Hapus barang '+(index+1));remove.onclick=()=>{items.splice(index,1);renderItems();updateTotals()};
+   head.append(name,remove);
+   const amount=el('input');amount.inputMode='numeric';amount.value=item.amount?String(item.amount):'';amount.placeholder='Nominal Rp';amount.setAttribute('aria-label','Nominal barang '+(index+1));amount.oninput=()=>{item.amount=receiptMoney(amount.value);updateTotals()};
+   const category=categorySelect(item.category);category.id='receiptItemCategory'+index;category.onchange=()=>item.category=category.value;card.append(head,amount,category);return card;
+  }));
+  $('receiptItemList').querySelectorAll('select').forEach(enhanceSelect);syncPickers();
+  updateTotals();
+ }
+ function updateTotals(){
+  const total=receiptMoney($('receiptTotal').value),sum=items.reduce((a,b)=>a+(b.amount||0),0);
+  $('receiptSum').textContent=rupiah(sum);
+  $('receiptMismatch').hidden=mode!=='barang'||!!total&&sum===total;
+  $('receiptMismatch').textContent=!total?'Isi total nota untuk memeriksa hasil scan.':'Total barang berbeda '+rupiah(Math.abs(sum-total))+'. Periksa diskon, pajak, atau harga barang.';
+  $('receiptSubmit').textContent=retry?'Coba simpan lagi':mode==='nota'?'Simpan 1 transaksi':'Simpan '+items.length+' transaksi';
+ }
+ function setMode(next){mode=next;$('receiptPerNota').setAttribute('aria-pressed',String(mode==='nota'));$('receiptPerBarang').setAttribute('aria-pressed',String(mode==='barang'));$('receiptSingle').hidden=mode!=='nota';$('receiptMultiple').hidden=mode!=='barang';updateTotals()}
+ function fillReview(text){
+  const parsed=parseReceipt(text);$('receiptText').value=text;
+  $('receiptMerchant').value=parsed.merchant;$('receiptDate').value=parsed.date||today();$('receiptTotal').value=parsed.total||'';$('receiptDetail').value=parsed.merchant?'Belanja '+parsed.merchant:'';
+  renderCategory(suggestReceiptCategory(parsed.merchant,categories()));
+  items=parsed.items.map(x=>({...x,category:suggestReceiptCategory(x.name,categories())}));
+  renderItems();setMode('nota');updatePhotoOption();$('receiptReview').hidden=false;syncPickers();$('receiptProgress').hidden=true;$('receiptScanActions').hidden=false;
+  status(parsed.total?'Periksa kembali nominal, tanggal, dan kategori.':'Total belum terbaca. Isi atau perbaiki hasil scan.',!parsed.total);
+ }
+ async function scan(file){
+  if(!file||saving||retry)return;
+  reset();const v=++generation;scanning=true;let localWorker=null;
+  $('receiptProgress').hidden=false;$('receiptScanActions').hidden=true;status('Menyiapkan foto…');
+  try{
+   const blob=await compressPhoto(file,2600);if(v!==generation)return;
+   photo=blob;preview=await dataURL(blob);if(v!==generation)return;
+   $('receiptPreview').src=preview;$('receiptPreview').hidden=false;
+   const engine=await loadEngine();if(v!==generation)return;
+   status('Memuat mesin OCR…');
+   const base=new URL('./ocr/',import.meta.url);
+   localWorker=await engine.createWorker(['ind','eng'],1,{workerPath:new URL('worker.min.js',base).href,corePath:new URL('core',base).href,langPath:new URL('lang',base).href,workerBlobURL:false,logger:m=>{if(v!==generation)return;if(m.status==='recognizing text'){status('Membaca nota… '+Math.round(m.progress*100)+'%');$('receiptProgress').value=m.progress*100}else status('Menyiapkan OCR…')}});
+   if(v!==generation)return;worker=localWorker;
+   const result=await localWorker.recognize(blob);if(v!==generation)return;fillReview(result.data.text||'');
+  }catch(e){if(v===generation){fillReview('');status((e.message||'Foto belum terbaca.')+' Koreksi manual atau pilih ulang foto.',true)}}
+  finally{if(localWorker){try{await localWorker.terminate()}catch{}}if(v===generation){worker=null;scanning=false;$('receiptProgress').hidden=true;$('receiptScanActions').hidden=false;}}
+ }
+ function collect(){
+  const date=$('receiptDate').value,total=receiptMoney($('receiptTotal').value),account=$('receiptAccount').value.trim(),merchant=$('receiptMerchant').value.trim();
+  if(!validDate(date)||!total)throw new Error('Tanggal dan total nota wajib benar.');
+  let entries;
+  if(mode==='nota')entries=[{amount:total,category:$('receiptSingleCategory')?.value,detail:$('receiptDetail').value.trim()}];
+  else{
+   if(!items.length||items.length>50)throw new Error('Masukkan 1–50 barang.');
+   if(items.some(i=>!i.name.trim()||!i.amount))throw new Error('Lengkapi nama dan nominal setiap barang.');
+   if(items.reduce((a,b)=>a+b.amount,0)!==total)throw new Error('Total barang harus sesuai dengan total nota. Koreksi harga atau tambahkan biaya/diskon pada pembagian barang.');
+   entries=items.map(i=>({amount:i.amount,category:i.category,detail:merchant?i.name+' · '+merchant:i.name}));
+  }
+  if(entries.some(i=>!categories().includes(i.category)))throw new Error('Pilih kategori dari Referensi Data untuk setiap transaksi.');
+  const rows=entries.map(i=>({id:crypto.randomUUID(),values:rowValues({...i,date,account})}));
+  if(photo&&$('receiptAttach').checked&&!photoReady())throw new Error('Drive belum siap. Coba lagi atau hapus pilihan lampiran.');
+  const photoId=photo&&$('receiptAttach').checked?crypto.randomUUID():null;
+  return {payload:{id:crypto.randomUUID(),rows,photoId},blob:photoId?photo:null,preview:photoId?preview:null};
+ }
+ function lockReview(value){$('receiptReview').querySelectorAll('input,select,textarea,button').forEach(x=>{if(x.id!=='receiptSubmit')x.disabled=value});$('receiptScanActions').hidden=value;$('closeReceipt').disabled=value;syncPickers();}
+ async function submit(){
+  if(saving||scanning)return;
+  let job=retry;try{job ||=collect()}catch(e){status(e.message,true);return}
+  saving=true;retry=job;lockReview(true);$('receiptSubmit').disabled=true;status('Menyimpan nota…');
+  try{await save(job);retry=null;dialog.close();reset()}
+  catch(e){if(e.status===400){retry=null;lockReview(false);updatePhotoOption()}status(e.message||'Penyimpanan belum terkonfirmasi. Coba lagi dengan nota yang sama.',true)}
+  finally{saving=false;$('receiptSubmit').disabled=false;if(retry) $('receiptSubmit').textContent='Coba simpan lagi';}
+ }
+ function close(){if(saving||retry){status('Selesaikan konfirmasi penyimpanan terlebih dahulu.',true);return}dialog.close();reset()}
+ $('manualEntry').onclick=()=>{menu.close();manual()};
+ $('scanEntry').onclick=open;$('closeAddMethod').onclick=()=>menu.close();
+ $('closeReceipt').onclick=close;dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
+ $('receiptCameraBtn').onclick=()=>$('receiptCamera').click();$('receiptGalleryBtn').onclick=()=>$('receiptGallery').click();$('receiptFilesBtn').onclick=()=>$('receiptFile').click();
+ for(const id of ['receiptCamera','receiptGallery','receiptFile'])$(id).onchange=async()=>{const input=$(id);try{await scan(input.files?.[0])}finally{input.value=''}};
+ $('receiptPerNota').onclick=()=>setMode('nota');$('receiptPerBarang').onclick=()=>setMode('barang');
+ $('receiptTotal').oninput=updateTotals;$('receiptAddItem').onclick=()=>{if(items.length<50){items.push({name:'',amount:null,category:''});renderItems()}};
+ $('receiptUseText').onclick=()=>fillReview($('receiptText').value);
+ $('receiptSubmit').onclick=submit;
+ reset();
+ return {openMenu,close,closeMenu:()=>menu.close(),reset:()=>{if(dialog.open)dialog.close();if(menu.open)menu.close();reset()},open:()=>dialog.open||menu.open,pending:()=>saving||!!retry};
+}

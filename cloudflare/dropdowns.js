@@ -28,7 +28,7 @@ export function dropdownGeometry(anchor,viewport,desiredHeight,minWidth=260,minH
 }
 export function createDropdowns(){
  const entries=new Map();
- if(typeof HTMLDialogElement==='undefined'||!HTMLDialogElement.prototype.showModal)return {sync(){},close(){}};
+ if(typeof HTMLDialogElement==='undefined'||!HTMLDialogElement.prototype.showModal)return {sync(){},close(){},enhance(){}};
  const dialog=node('dialog','choice-sheet');dialog.id='choiceSheet';dialog.setAttribute('aria-labelledby','choiceSheetTitle');
  const handle=node('div','choice-handle');handle.setAttribute('aria-hidden','true');
  const header=node('div','choice-header'),title=node('h2','','Pilih');title.id='choiceSheetTitle';
@@ -109,7 +109,7 @@ export function createDropdowns(){
   (first||closeBtn).focus({preventScroll:true});first?.scrollIntoView({block:'nearest'});
  }
  function sync(){
-  for(const e of entries.values())update(e);
+  for(const [id,e] of entries){if(e.source.isConnected===false)entries.delete(id);else update(e);}
   if(active){
    if(!usable(active))close(false);
    else if(signature(active)!==lastSignature)render();
@@ -124,8 +124,9 @@ export function createDropdowns(){
   else{e.value=node('span','choice-value');trigger.append(e.value,arrow)}
   e.trigger=trigger;trigger.onclick=()=>open(e);entries.set(e.source.id,e);return trigger;
  }
- for(const source of document.querySelectorAll('select')){
-  const e={source,title:TITLES[source.id]||'Pilihan',account:false};
+ function enhance(source,title){
+  if(!source.id||entries.get(source.id)?.source===source)return;
+  const e={source,title:title||TITLES[source.id]||'Pilihan',account:false};
   const trigger=triggerFor(e),labels=Array.from(source.labels||[]);
   // Hide only after replacement is attached, so the native form and fallback remain intact.
   source.after(trigger);
@@ -133,7 +134,9 @@ export function createDropdowns(){
   source.hidden=true;source.tabIndex=-1;source.setAttribute('aria-hidden','true');
   source.addEventListener('invalid',event=>{event.preventDefault();open(e)});
   source.addEventListener('change',sync);
+  update(e);
  }
+ for(const source of document.querySelectorAll('select'))enhance(source);
  const account=document.getElementById('account'),options=document.getElementById('accountOptions');
  if(account&&options){
   const e={source:account,title:'Rekening',account:true,options},wrapper=node('div','choice-account-wrap');
@@ -159,5 +162,5 @@ export function createDropdowns(){
   if(e.account)observer.observe(e.options,{childList:true,subtree:true,attributes:true,characterData:true});
  }
  sync();
- return {sync,close};
+ return {sync,close,enhance};
 }
