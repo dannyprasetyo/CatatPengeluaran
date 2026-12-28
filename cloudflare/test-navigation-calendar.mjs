@@ -20,7 +20,7 @@ let trail=[],page='dashboard';
 const context={api:{},amountKeypad:{dismiss(){id('amountKeypadDialog').close()}},receiptScanner:{open:()=>id('receiptDialog').open,close(){id('receiptDialog').close()}},editingCategory:null,resetCategoryForm(){context.editingCategory=null;trail.push('cancel-category')},page,$:id,document:doc,working:false,saveJob:null,attachments:{pending:()=>false},
  calendars:{close:()=>{id('calendarDialog').close();trail.push('calendar')}},
  dropdowns:{close:()=>{id('choiceSheet').close();trail.push('dropdown')}},
- closeHistoryMenus(){},setHistoryFilter(){id('historyFilterPanel').hidden=true},setDashboardFilter(){id('dashboardFilterPanel').hidden=true},openIconPicker(){},
+ closeHistoryMenus(){},setHistoryFilter(){id('historyFilterPanel').hidden=true},setHistorySearch(){id('historySearchPanel').hidden=true},setDashboardFilter(){id('dashboardFilterPanel').hidden=true},openIconPicker(){},
  go(p){context.page=p;trail.push('go:'+p)},toast(){}};
 id('workspace').hidden=false;
 id('backToDashboard').onclick=()=>context.go('trendOverview');
@@ -38,7 +38,7 @@ hist.back();assert.equal(id('editor').open,false);assert.equal(id('transactionDe
 visit(()=>id('photoViewer').showModal());hist.back();assert.equal(id('photoViewer').open,false);assert.equal(id('transactionDetail').open,true);
 hist.back();assert.equal(id('transactionDetail').open,false);assert.equal(context.page,'categoryDetail');
 hist.back();assert.equal(context.page,'trendOverview');hist.back();assert.equal(context.page,'dashboard');assert.equal(index,0);
-visit(()=>context.page='history');visit(()=>id('historyFilterPanel').hidden=false);visit(()=>id('choiceSheet').showModal());
+visit(()=>context.page='history');visit(()=>id('historySearchPanel').hidden=false);hist.back();assert.equal(id('historySearchPanel').hidden,true);assert.equal(context.page,'history');visit(()=>id('historyFilterPanel').hidden=false);visit(()=>id('choiceSheet').showModal());
 hist.back();assert.equal(id('choiceSheet').open,false);hist.back();assert.equal(id('historyFilterPanel').hidden,true);hist.back();assert.equal(context.page,'dashboard');
 visit(()=>id('editor').showModal());visit(()=>id('amountKeypadDialog').showModal());hist.back();assert.equal(id('amountKeypadDialog').open,false);assert.equal(id('editor').open,true);hist.back();assert.equal(id('editor').open,false);
 visit(()=>id('editor').showModal());visit(()=>id('receiptDialog').showModal());hist.back();assert.equal(id('receiptDialog').open,false);assert.equal(id('editor').open,true);hist.back();assert.equal(id('editor').open,false);
