@@ -144,3 +144,20 @@ assert.match(css,/\.privacy-toggle\[aria-pressed="true"\] \.privacy-eye-closed\{
 assert.match(css,/\.privacy-toggle\[aria-pressed="true"\] \.privacy-eye-open\{opacity:0\}/);
 assert.ok(!css.includes('.privacy-eye::after'));
 console.log('PASS: approved closed-eye icons on both buttons; visibility controls unchanged.');
+
+
+// Rendering is independent of cached HTML markup/CSS; the JS supplies exactly one visible SVG.
+const freshButton=field('toggleTotalVisibility');
+freshButton.innerHTML='<span class="privacy-eye"><span></span></span>';
+ctx.renderHomePrivacy('total');
+assert.match(freshButton.innerHTML,/<svg[^>]*width="27"[^>]*height="27"[^>]*opacity:1/);
+assert.match(freshButton.innerHTML,/M3 16Q16 0 29 16Q16 32 3 16Z/);
+freshButton.onclick();
+assert.match(freshButton.innerHTML,/M4 13Q16 26 28 13/);
+assert.doesNotMatch(freshButton.innerHTML,/M3 16Q16 0 29 16/);
+assert.match(field('toggleCategoryVisibility').innerHTML,/<svg/);
+assert.match(css,/span\.privacy-eye\{--privacy-glyph:url\("data:image\/svg\+xml,/);
+assert.match(html,/styles\.css\?v=35/);assert.match(html,/app\.js\?v=35/);
+const sw=readFileSync(new URL('./sw.js',import.meta.url),'utf8');
+assert.ok(sw.includes('./styles.css?v=35')&&sw.includes('./app.js?v=35'));
+console.log('PASS: visible self-contained SVG replaces legacy spans, both states, old-markup CSS fallback, versioned assets precached.');

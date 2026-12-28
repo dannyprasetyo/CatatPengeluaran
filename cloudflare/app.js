@@ -303,9 +303,15 @@ function updateHomeTotals(total,average){
  displayHomeAmount($('total'),total,homePrivacy.total);
  displayHomeAmount($('avg'),average,homePrivacy.total);
 }
+// Paint exactly one self-contained glyph, even when the PWA has older cached markup or CSS.
+function homeEyeIcon(hidden){
+ const shape=hidden?'<path d="M4 13Q16 26 28 13M7 17L4 21M16 19.5V25M25 17L28 21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>':'<path d="M3 16Q16 0 29 16Q16 32 3 16Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="16" cy="16" r="4.5" fill="currentColor"/>';
+ return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="27" height="27" aria-hidden="true" focusable="false" fill="none" style="display:block;width:27px;height:27px;opacity:1;visibility:visible;color:inherit">'+shape+'</svg>';
+}
 function renderHomePrivacy(kind){
  const hidden=homePrivacy[kind],button=$(kind==='total'?'toggleTotalVisibility':'toggleCategoryVisibility');
  button.setAttribute('aria-pressed',String(hidden));
+ button.innerHTML=homeEyeIcon(hidden);
  button.setAttribute('aria-label',(hidden?'Tampilkan ':'Sembunyikan ')+(kind==='total'?'total pengeluaran':'nominal per kategori'));
  if(kind==='total')updateHomeTotals(homeTotal,homeAverage);
  else for(const {node,value} of categoryAmountNodes)displayHomeAmount(node,value,hidden);

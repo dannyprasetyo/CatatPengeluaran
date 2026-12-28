@@ -543,6 +543,11 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .privacy-toggle[aria-pressed="true"] .privacy-eye-open{opacity:0}
 .privacy-toggle[aria-pressed="true"] .privacy-eye-closed{opacity:1}
 @media(prefers-reduced-motion:reduce){.privacy-toggle,.privacy-eye-open,.privacy-eye-closed{transition:none}}
+
+/* Older cached HTML used a span instead of SVG. Render the exact same icon as a mask. */
+.privacy-toggle span.privacy-eye{--privacy-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M3%2016Q16%200%2029%2016Q16%2032%203%2016Z%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%224.5%22%20fill%3D%22black%22%2F%3E%3C%2Fsvg%3E");background:currentColor;-webkit-mask:var(--privacy-glyph) center/contain no-repeat;mask:var(--privacy-glyph) center/contain no-repeat;}
+.privacy-toggle[aria-pressed="true"] span.privacy-eye{--privacy-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M4%2013Q16%2026%2028%2013M7%2017L4%2021M16%2019.5V25M25%2017L28%2021%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E");}
+.privacy-toggle span.privacy-eye>span{display:none}
 /* Chart animation is presentation-only; values and click targets never change. */
 @property --donut-sweep{syntax:"<angle>";inherits:false;initial-value:360deg}
 .category-donut{position:relative;isolation:isolate;width:clamp(126px,44vw,148px);height:auto;aspect-ratio:1}
