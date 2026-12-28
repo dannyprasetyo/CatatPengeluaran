@@ -46,6 +46,7 @@ visit(()=>id('editor').showModal());id('editor').close();nav.sync();hist.back();
 visit(()=>{context.page='categories';context.editingCategory='Kantor'});
 hist.back();assert.equal(context.editingCategory,null);assert.equal(context.page,'categories');
 hist.back();assert.equal(context.page,'settings');hist.back();assert.equal(context.page,'dashboard');
+for(const p of ['settingsTheme','settingsUsers','settingsSync']){visit(()=>context.page=p);hist.back();assert.equal(context.page,'settings');hist.back();assert.equal(context.page,'dashboard');}
 assert.equal(index,0);nav.dispose();
 assert.deepEqual(shiftMonth(2026,11,1),[2027,0]);assert.deepEqual(shiftMonth(2026,0,-1),[2025,11]);assert.equal(calendarDays(2024,1).filter(Boolean).length,29);assert.equal(calendarDays(2026,1).filter(Boolean).length,28);
 assert.equal(calendarDays(2026,0).findIndex(Boolean),3);assert.equal(calendarDays(2026,0).find(Boolean),'2026-01-01');

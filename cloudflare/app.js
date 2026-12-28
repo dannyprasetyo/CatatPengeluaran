@@ -88,10 +88,10 @@ function go(p){
  if(p!=='dashboard')setDashboardFilter(false);
  if(p!=='categoryDetail'&&$('transactionDetail').open)$('transactionDetail').close();
  page=p;document.querySelectorAll('.page').forEach(n=>n.hidden=n.id!==p);
- document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.go===(p==='categories'?'settings':['categoryDetail','trendOverview'].includes(p)?'dashboard':p)));
+ document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.go===(['categories','settingsTheme','settingsUsers','settingsSync'].includes(p)?'settings':['categoryDetail','trendOverview'].includes(p)?'dashboard':p)));
  if(p==='history')renderHistory();
- if(p==='settings')void attachments.refreshStatus();
- if(p==='settings'&&api?.multiuser&&api.me.role==='admin')loadMembers();
+ if(p==='settingsSync')void attachments.refreshStatus();
+ if(p==='settingsUsers'&&api?.multiuser&&api.me.role==='admin')loadMembers();
  if(p==='categoryDetail')renderCategoryDetail();
  if(p==='trendOverview')renderTrendOverview();
  window.scrollTo({top:0,behavior:'instant'});
@@ -591,7 +591,9 @@ function renderUserFields(){
   $(id).replaceChildren(new Option('Semua data',''),new Option('Data saya','self'),...([...new Set([...(api?.users||[]).map(u=>u.name),...items.map(t=>t.createdBy)])].filter(Boolean).map(n=>new Option(n,'name:'+n))));
   $(id).value=scope;
  }
- $('memberIdentity').textContent=api?.me?.name+' • '+(admin?'Admin':'Anggota');
+ const identity=api?.me?.name?api.me.name+' • '+(admin?'Admin':'Anggota'):'Akun Google';
+ $('memberIdentity').textContent=identity;
+ $('settingsMemberValue').textContent=identity;
  $('activationPanel').hidden=!admin||!api?.canActivate;
  $('memberAdmin').hidden=!multi||!admin;
  $('referencePanel').hidden=!admin;
@@ -658,7 +660,7 @@ function backOne(){
  if(page==='dashboard'&&!$('dashboardFilterPanel').hidden){setDashboardFilter(false,true);return}
  if(page==='categoryDetail'){$('backToDashboard').click();return}
  if(page==='trendOverview'){$('backFromTrend').click();return}
- if(page==='categories'){go('settings');return}
+ if(['categories','settingsTheme','settingsUsers','settingsSync'].includes(page)){go('settings');return}
  if(page!=='dashboard'){go('dashboard');return}
  if(working||saveJob||attachments.pending())toast('Tunggu proses penyimpanan atau upload foto selesai sebelum keluar.',true)
 }

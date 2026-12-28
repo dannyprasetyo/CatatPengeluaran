@@ -11,7 +11,10 @@
   root.dataset.skin=skin;root.dataset.theme=mode;
   const meta=document.querySelector('meta[name="theme-color"]');
   if(meta)meta.content=SKINS[skin][mode];
-  document.getElementById('darkMode')?.setAttribute('aria-checked',String(mode==='dark'));
+  const dark=document.getElementById('darkMode');
+  if(dark){if(dark.getAttribute('role')==='switch')dark.setAttribute('aria-checked',String(mode==='dark'));else dark.setAttribute('aria-pressed',String(mode==='dark'));dark.title=mode==='dark'?'Aktifkan mode terang':'Aktifkan mode gelap';}
+  const summary=document.getElementById('settingsThemeValue');
+  if(summary)summary.textContent={teal:'Hijau Toska',classic:'Ungu',blue:'Biru'}[skin];
   document.querySelectorAll('input[name="skin"]').forEach(input=>{input.checked=input.value===skin});
  }
  function bind(){
