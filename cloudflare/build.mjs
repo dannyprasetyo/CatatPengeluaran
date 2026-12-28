@@ -5,7 +5,7 @@ const root=fileURLToPath(new URL('../',import.meta.url)),dist=path.join(root,'di
 await rm(dist,{recursive:true,force:true});
 await mkdir(dist,{recursive:true});
 for(const name of ['styles.css','appearance.js','model.js','category-icons.js','manifest.webmanifest'])await copyFile(path.join(root,name),path.join(dist,name));
-for(const name of ['app.js','index.html','sw.js','browser-sheets.js','dropdowns.js','calendar.js','back-navigation.js','attachment-ui.js','drive-picker.js','receipt-parser.js','receipt-scanner.js','receipt-image.js'])await copyFile(path.join(root,'cloudflare',name),path.join(dist,name));
+for(const name of ['app.js','index.html','sw.js','browser-sheets.js','dropdowns.js','calendar.js','back-navigation.js','attachment-ui.js','drive-picker.js','receipt-parser.js','receipt-scanner.js','receipt-image.js','amount-keypad.js'])await copyFile(path.join(root,'cloudflare',name),path.join(dist,name));
 // Self-host the pinned OCR engine and language data. Downloaded on first use only.
 const ocr=path.join(dist,'ocr'),modules=path.join(root,'node_modules');
 await mkdir(path.join(ocr,'core'),{recursive:true});await mkdir(path.join(ocr,'lang'),{recursive:true});

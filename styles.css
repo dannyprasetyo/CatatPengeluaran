@@ -708,3 +708,23 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .receipt-crop-target img{display:block;width:auto;height:auto;max-width:100%;max-height:53dvh;object-fit:contain;pointer-events:none}
 .receipt-crop-box{position:absolute;border:2px solid #59ffda;box-shadow:0 0 0 1000px #0008;pointer-events:none}
 .receipt-crop-box:after{content:'';position:absolute;inset:0;border:1px dashed #fff9}
+
+/* Themed rupiah keypad: no platform keyboard, no external calculation service. */
+.amount-keypad-trigger{flex-shrink:0;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;color:var(--accent);background:var(--surface);border:1px solid var(--line)}
+#amount{cursor:pointer;caret-color:transparent;min-width:0}
+.amount-keypad{width:min(100%,560px);max-height:85dvh;display:grid;gap:12px;border:1px solid var(--line);border-bottom:0;background:var(--surface);color:var(--text);padding:16px 18px max(18px,env(safe-area-inset-bottom))}
+.amount-keypad:not([open]){display:none}
+.amount-keypad::backdrop{backdrop-filter:none;background:#0005}
+.amount-keypad .sheet-head{margin:0}
+.calc-display{background:var(--control);border:1px solid var(--line);border-radius:16px;padding:14px 16px;text-align:right;display:grid;gap:6px;min-width:0;font-variant-numeric:tabular-nums}
+.calc-expression{color:var(--muted);font-size:.95rem;overflow-wrap:anywhere;min-height:1.25em}
+#calcResult{font-size:clamp(1.6rem,6vw,2.1rem);letter-spacing:-.035em;overflow-wrap:anywhere}
+#calcHint:empty{display:none}
+.calc-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.calc-key{border:1px solid var(--line);border-radius:13px;min-height:51px;padding:8px 4px;background:var(--control);color:var(--text);font-size:1.35rem;font-weight:650;font-variant-numeric:tabular-nums;transition:transform .1s,opacity .1s}
+.calc-key:active{transform:scale(.96);opacity:.8}
+.calc-key.calc-op{background:var(--skin-color-25);color:var(--accent);font-size:1.45rem}
+:root[data-theme="dark"] .calc-key.calc-op{background:color-mix(in srgb,var(--accent) 14%,var(--surface));color:var(--accent)}
+.calc-key.calc-action{color:var(--muted)}
+.calc-key.calc-done{grid-column:span 2;font-size:1rem;background:linear-gradient(110deg,var(--skin-color-22),var(--skin-color-23));color:#fff}
+@media(max-height:520px){.amount-keypad{gap:8px;padding-top:10px}.calc-key{min-height:39px}.calc-display{padding:8px 12px}.calc-grid{gap:5px}}
