@@ -1,6 +1,7 @@
 import {saveReceipt} from './receipts.mjs';
 import {DRIVE_SCOPE,configured as driveConfigured,folderId,driveRecord,saveDriveAuth,confirmFolder,listAttachments,uploadAttachment,getAttachment,detachAttachment} from './attachments.mjs';
 import {stageMeta,readStage,stageWrite,activateStage,synchronizeStage,resolveStage} from './staging.mjs';
+import {initSubcategories,readSubcategories} from './subcategories.mjs';
 import {isCategoryIcon} from '../category-icons.js';
 import {owner,enabled,initMembers,findMember,members,serviceToken} from './members.mjs';
 import {Sheets} from '../sheets.js';
@@ -155,16 +156,52 @@ async function categories(req,env){
   await readCategoryIcons(env);
   const writes=[update,env.DB.prepare('INSERT INTO category_icons (name,icon) SELECT ?,? WHERE EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?) ON CONFLICT(name) DO UPDATE SET icon=excluded.icon').bind(iconName,data.icon,JSON.stringify(next))];
   if(staged)writes.push(env.DB.prepare("UPDATE catkeu_stage_rows SET data=json_set(data,'$[1]',?),state='pending',error='',rev=rev+1 WHERE data IS NOT NULL AND json_extract(data,'$[1]')=? AND EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?)").bind(iconName,name,JSON.stringify(next)));
+  if(renaming){await initSubcategories(env);writes.push(env.DB.prepare('UPDATE catkeu_subcategories SET category=? WHERE category=? AND EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?)').bind(iconName,name,JSON.stringify(next)))}
   const [changed,,renamed]=await env.DB.batch(writes);
   result=changed;
   if(staged)rename={count:renamed.meta?.changes??0,pending:true};
- }else result=await update.run();
+ }else if(req.method==='DELETE'){await initSubcategories(env);[result]=await env.DB.batch([update,env.DB.prepare('DELETE FROM catkeu_subcategories WHERE category=? AND EXISTS (SELECT 1 FROM category_reference WHERE id=1 AND names=?)').bind(names[index],JSON.stringify(next))]);}
+ else result=await update.run();
  if(result.meta?.changes!==1)bad(409,'Referensi berubah. Sinkronkan dan coba kembali.');
  if(staged){
   // The rename is durable in D1 even if Google temporarily fails; hourly sync retries.
   try{const after=await synchronizeStage(env);rename.pending=!after||!!after.staging.error||!!after.staging.pending||!!after.staging.conflicts;}catch{}
  }
  return json({categories:next,categoryIcons:await readCategoryIcons(env),...(rename?{rename}:{})});
+}
+async function subcategories(req,env){
+ const auth=await session(req,env);
+ if(!auth.multi||!await stageMeta(env))bad(409,'Subkategori membutuhkan penyimpanan cepat D1.');
+ if(req.method==='GET')return json({subcategories:await readSubcategories(env)});
+ if(auth.user.role!=='admin')bad(403,'Hanya admin dapat mengubah subkategori.');
+ const d=await body(req),category=categoryName(d?.category),name=categoryName(d?.name);
+ const {names}=await readCategories(env);
+ if(!names.includes(category))bad(400,'Pilih kategori dari Referensi Data.');
+ const refs=await readSubcategories(env),existing=refs.find(r=>r.category===category&&r.name.toLowerCase()===name.toLowerCase());
+ if(req.method==='POST'){
+  if(existing)bad(409,'Subkategori sudah tersedia.');
+  if(refs.filter(r=>r.category===category).length>=100)bad(400,'Maksimal 100 subkategori per kategori.');
+  await env.DB.prepare('INSERT INTO catkeu_subcategories (category,name) VALUES (?,?)').bind(category,name).run();
+ }else{
+  if(existing?.name!==name)bad(409,'Subkategori sudah berubah. Muat ulang.');
+  if(req.method==='DELETE'){
+   await env.DB.prepare('DELETE FROM catkeu_subcategories WHERE category=? AND name=?').bind(category,name).run();
+  }else{
+   const newName=categoryName(d.newName);
+   if(refs.some(r=>r.category===category&&r.name!==name&&r.name.toLowerCase()===newName.toLowerCase()))bad(409,'Subkategori sudah tersedia.');
+   if(newName!==name){
+    const before=await synchronizeStage(env,{renameSub:{category,name}});
+    if(!before||before.staging.error||before.staging.pending||before.staging.conflicts)bad(409,before?.staging.error||'Selesaikan sinkronisasi atau konflik sebelum mengganti nama subkategori.');
+    const [,changed]=await env.DB.batch([
+     env.DB.prepare('UPDATE catkeu_subcategories SET name=? WHERE category=? AND name=?').bind(newName,category,name),
+     env.DB.prepare("UPDATE catkeu_stage_rows SET data=json_set(data,'$[7]',?),state='pending',error='',rev=rev+1 WHERE data IS NOT NULL AND json_extract(data,'$[1]')=? AND json_extract(data,'$[7]')=?").bind(newName,category,name)
+    ]);
+    let pending=true;try{const after=await synchronizeStage(env);pending=!after||!!after.staging.error||!!after.staging.pending||!!after.staging.conflicts}catch{}
+    return json({subcategories:await readSubcategories(env),rename:{count:changed.meta?.changes??0,pending}});
+   }
+  }
+ }
+ return json({subcategories:await readSubcategories(env)});
 }
 async function checkCategory(env,values,target=null){
  const {names}=await readCategories(env);
@@ -192,7 +229,7 @@ async function transactions(req,env){
     }
     const data=await readStage(env,meta);
     if(auth.user.role!=='admin')delete data.staging.conflictItems;
-    return json({...data,categories:(await readCategories(env)).names,categoryIcons:await readCategoryIcons(env),me:{name:auth.user.name,role:auth.user.role},multiuser:true,canActivate:false,users:(await members(env)).map(u=>({name:u.name,active:u.active}))});
+    return json({...data,categories:(await readCategories(env)).names,categoryIcons:await readCategoryIcons(env),subcategories:await readSubcategories(env),me:{name:auth.user.name,role:auth.user.role},multiuser:true,canActivate:false,users:(await members(env)).map(u=>({name:u.name,active:u.active}))});
    }catch(e){if(e instanceof HttpError)throw e;bad(e.status||503,e.status?e.message:'Penyimpanan D1 sementara tidak tersedia. Muat ulang dan periksa transaksi.')}
   }
  }
@@ -201,8 +238,9 @@ async function transactions(req,env){
  const sheets=new Sheets(env.SPREADSHEET_ID,token);if(auth.multi)sheets.useCreators();
  const targetFor=data=>{const t=validatedTarget(data?.target,auth.multi?7:6);if(auth.user.role!=='admin'&&t.raw[6]!==auth.user.name)bad(403,'Anda hanya dapat mengubah transaksi sendiri.');return t;};
  try{
- if(req.method==='GET'){let rows;try{rows=await sheets.read()}catch(e){if(!auth.multi)throw e;sheets.useTransactionIds();rows=(await sheets.read()).map(r=>r.slice(0,7));}const {names}=await readCategories(env);return json({rows,categories:names,categoryIcons:await readCategoryIcons(env),me:{name:auth.user.name,role:auth.user.role},multiuser:auth.multi,staging:{active:false},canActivate:!!env.GOOGLE_SERVICE_ACCOUNT_JSON&&!auth.multi,users:auth.multi?(await members(env)).map(u=>({name:u.name,active:u.active})):[],meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
+ if(req.method==='GET'){let rows;try{rows=await sheets.read()}catch(e){if(!auth.multi)throw e;try{sheets.useTransactionIds();rows=(await sheets.read()).map(r=>r.slice(0,7));}catch{sheets.useSubcategories();rows=(await sheets.read()).map(r=>r.slice(0,7));}}const {names}=await readCategories(env);return json({rows,categories:names,categoryIcons:await readCategoryIcons(env),me:{name:auth.user.name,role:auth.user.role},multiuser:auth.multi,staging:{active:false},canActivate:!!env.GOOGLE_SERVICE_ACCOUNT_JSON&&!auth.multi,users:auth.multi?(await members(env)).map(u=>({name:u.name,active:u.active})):[],meta:{title:sheets.meta.title,tableName:sheets.meta.tableName}})}
  const data=await body(req);
+ if(data.subcategory)bad(409,'Subkategori membutuhkan penyimpanan cepat D1.');
  if(req.method==='POST'){const v=await checkCategory(env,validatedValues(data?.values));await sheets.add(auth.multi?[...v,auth.user.name]:v);}
  else if(req.method==='PATCH'){const target=targetFor(data);await sheets.edit(target,await checkCategory(env,validatedValues(data?.values),target))}
  else if(req.method==='DELETE')await sheets.remove(targetFor(data));
@@ -332,6 +370,7 @@ async function dispatch(req,env){
   if(['/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path)&&req.method==='POST')return await stageEndpoint(req,env,path);
   if(path==='/api/migrate'&&req.method==='POST')return await migrate(req,env);
   if(path==='/api/users'&&['GET','POST','PATCH'].includes(req.method))return await manage(req,env);
+  if(path==='/api/subcategories'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await subcategories(req,env);
   if(path==='/api/categories'&&['GET','POST','PATCH','DELETE'].includes(req.method))return await categories(req,env);
   if(path==='/api/receipts'&&req.method==='POST'){
    const auth=await session(req,env);
@@ -355,7 +394,7 @@ export class SheetWriter {
 }
 export default {async scheduled(controller,env){if(env.WRITER)await env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(new Request('https://catkeu.internal/cron',{method:'POST'}));},fetch(req,env){
  const path=new URL(req.url).pathname;
- if(env.WRITER&&['/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
- if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
+ if(env.WRITER&&['/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/subcategories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return env.WRITER.get(env.WRITER.idFromName('catkeu')).fetch(req);
+ if(env.GOOGLE_SERVICE_ACCOUNT_JSON&&['/api/receipts','/api/transactions','/api/migrate','/api/users','/api/categories','/api/subcategories','/api/staging/activate','/api/staging/sync','/api/staging/resolve'].includes(path))return json({error:'Penguncian transaksi belum tersedia.'},503);
  return dispatch(req,env);
 }};

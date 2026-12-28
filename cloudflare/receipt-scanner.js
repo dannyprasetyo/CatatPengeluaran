@@ -15,7 +15,7 @@ function loadEngine(){
  }).catch(e=>{enginePromise=null;throw e});
  return enginePromise;
 }
-export function createReceiptScanner({categories,categoryLabel,photoReady,refreshPhoto,save,canOpen,enhanceSelect=()=>{},syncPickers=()=>{}}){
+export function createReceiptScanner({categories,subcategoryNames=()=>[],categoryLabel,photoReady,refreshPhoto,save,canOpen,enhanceSelect=()=>{},syncPickers=()=>{}}){
  let photo=null,preview='',mode='nota',items=[],generation=0,worker=null,scanning=false,saving=false,retry=null;
  const dialog=$('receiptDialog');
  let suggestedCrop=null;
@@ -31,7 +31,17 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   const select=el('select','receipt-category');select.setAttribute('aria-label','Kategori');
   select.append(new Option('Pilih kategori',''),...categories().map(c=>new Option(categoryLabel(c),c)));select.value=categories().includes(value)?value:'';return select;
  }
- function renderCategory(value){const select=categorySelect(value);select.id='receiptSingleCategory';$('receiptCategoryWrap').replaceChildren(select);enhanceSelect(select)}
+ function subcategorySelect(category,id,value='',onChange=()=>{}){
+  const wrap=el('div','receipt-subcategory'),select=el('select');select.id=id;select.setAttribute('aria-label','Subkategori (opsional)');
+  const names=subcategoryNames(category);select.append(new Option('Tanpa subkategori',''),...names.map(n=>new Option(n,n)));select.value=names.includes(value)?value:'';select.onchange=()=>onChange(select.value);wrap.hidden=!names.length;wrap.append(select);return {wrap,select};
+ }
+ function renderCategory(value){
+  const select=categorySelect(value);select.id='receiptSingleCategory';
+  const container=$('receiptCategoryWrap');
+  const subwrap=el('div');container.replaceChildren(select,subwrap);enhanceSelect(select);
+  const renderSub=()=>{const sub=subcategorySelect(select.value,'receiptSingleSubcategory');subwrap.replaceChildren(sub.wrap);if(sub.select.isConnected!==false){enhanceSelect(sub.select);syncPickers()}};
+  select.onchange=renderSub;renderSub();
+ }
  function renderItems(){
   $('receiptItemList').replaceChildren(...items.map((item,index)=>{
    const card=el('div','receipt-item'),head=el('div','receipt-item-head'),name=el('input'),remove=el('button','receipt-remove','×');
@@ -39,7 +49,7 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
    remove.type='button';remove.setAttribute('aria-label','Hapus barang '+(index+1));remove.onclick=()=>{items.splice(index,1);renderItems();updateTotals()};
    head.append(name,remove);
    const amount=el('input');amount.inputMode='numeric';amount.value=item.amount?String(item.amount):'';amount.placeholder='Nominal Rp';amount.setAttribute('aria-label','Nominal barang '+(index+1));amount.oninput=()=>{item.amount=receiptMoney(amount.value);updateTotals()};
-   const category=categorySelect(item.category);category.id='receiptItemCategory'+index;category.onchange=()=>item.category=category.value;card.append(head,amount,category);return card;
+   const category=categorySelect(item.category);category.id='receiptItemCategory'+index;const subwrap=el('div');const renderSub=()=>{const sub=subcategorySelect(category.value,'receiptItemSubcategory'+index,item.subcategory,v=>item.subcategory=v);subwrap.replaceChildren(sub.wrap);if(sub.select.isConnected!==false){enhanceSelect(sub.select);syncPickers()}};category.onchange=()=>{item.category=category.value;item.subcategory='';renderSub()};card.append(head,amount,category,subwrap);renderSub();return card;
   }));
   $('receiptItemList').querySelectorAll('select').forEach(enhanceSelect);syncPickers();
   updateTotals();
@@ -151,15 +161,15 @@ export function createReceiptScanner({categories,categoryLabel,photoReady,refres
   const date=$('receiptDate').value,total=receiptMoney($('receiptTotal').value),account=$('receiptAccount').value.trim(),merchant=$('receiptMerchant').value.trim();
   if(!validDate(date)||!total)throw new Error('Tanggal dan total nota wajib benar.');
   let entries;
-  if(mode==='nota')entries=[{amount:total,category:$('receiptSingleCategory')?.value,detail:$('receiptDetail').value.trim()}];
+  if(mode==='nota')entries=[{amount:total,category:$('receiptSingleCategory')?.value,subcategory:$('receiptSingleSubcategory')?.value||'',detail:$('receiptDetail').value.trim()}];
   else{
    if(!items.length||items.length>50)throw new Error('Masukkan 1–50 barang.');
    if(items.some(i=>!i.name.trim()||!i.amount))throw new Error('Lengkapi nama dan nominal setiap barang.');
    if(items.reduce((a,b)=>a+b.amount,0)!==total)throw new Error('Total barang harus sesuai dengan total nota. Koreksi harga atau tambahkan biaya/diskon pada pembagian barang.');
-   entries=items.map(i=>({amount:i.amount,category:i.category,detail:merchant?i.name+' · '+merchant:i.name}));
+   entries=items.map(i=>({amount:i.amount,category:i.category,subcategory:i.subcategory||'',detail:merchant?i.name+' · '+merchant:i.name}));
   }
   if(entries.some(i=>!categories().includes(i.category)))throw new Error('Pilih kategori dari Referensi Data untuk setiap transaksi.');
-  const rows=entries.map(i=>({id:crypto.randomUUID(),values:rowValues({...i,date,account})}));
+  const rows=entries.map(i=>({id:crypto.randomUUID(),values:rowValues({...i,date,account}),...(i.subcategory?{subcategory:i.subcategory}:{})}));
   if(photo&&$('receiptAttach').checked&&!photoReady())throw new Error('Drive belum siap. Coba lagi atau hapus pilihan lampiran.');
   const photoId=photo&&$('receiptAttach').checked?crypto.randomUUID():null;
   return {payload:{id:crypto.randomUUID(),rows,photoId},blob:photoId?photo:null,preview:photoId?preview:null};

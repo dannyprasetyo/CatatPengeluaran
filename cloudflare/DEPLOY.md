@@ -47,3 +47,11 @@ Android: jika Photo Picker menghasilkan file yang tidak dapat dibaca (NotReadabl
 Foto tersimpan kini ditampilkan di Detail dan Edit; ketuk untuk membuka penampil layar penuh dalam CatKeu (tombol +, −, atur ulang zoom). Tidak ada tab baru atau perubahan terhadap transaksi. Gambar yang telah dimuat disimpan sementara di memori sesi (maks. 8), bukan cache permanen.
 
 Navigasi Back Android menutup tampilan teratas (foto, kalender/dropdown, edit, detail, filter), lalu kembali ke halaman induk dengan posisi scroll. Kalender tanggal transaksi dan filter khusus mengikuti tema aktif. Deskripsi transaksi wajib berisi teks untuk tambah/edit, divalidasi juga pada Worker; baris lama tanpa deskripsi tetap terbaca dan tidak diubah otomatis. Tes: node cloudflare/build.mjs && node cloudflare/test-navigation-calendar.mjs.
+
+## Subkategori opsional (v44)
+- Memerlukan staging D1 aktif yang sudah digunakan CatKeu. Tidak ada secret, binding, atau project baru.
+- Admin membuat referensi subkategori di Pengaturan > Referensi Data > Kategori; setiap subkategori terkait satu kategori induk. Dropdown transaksi dan scan nota boleh dikosongkan.
+- Penyimpanan cepat tetap di D1; array internal menyimpan subkategori opsional setelah Created By. ID transaksi fisik tetap di H, subkategori di I. Sinkronisasi pertama setelah referensi ditambahkan memperluas tabel A:H menjadi A:I dan hanya menulis header I10. Jika kolom I tabel berisi data/rumus, migrasi ditahan tanpa menimpa sel tersebut. Periksa status sinkronisasi; jangan menghapus isi I sembarangan.
+- Data lama tanpa subkategori tetap tanpa label. Edit nama subkategori memperbarui semua transaksi dalam kategori induk yang sama. Hapus referensi tidak menghapus/mengubah transaksi lama.
+- Setelah migrasi, jangan menyortir sebagian kolom; sortir seluruh tabel A:I. Penghapusan transaksi yang berhasil disinkronkan mengosongkan A:I. Tetap gunakan ID H untuk lampiran.
+- Gunakan tes integrasi `node cloudflare/test-members.mjs` untuk validasi migrasi, hak admin/anggota, retry, rename, scan nota, dan perlindungan data lama dengan spreadsheet simulasi.

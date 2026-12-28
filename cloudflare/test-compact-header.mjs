@@ -22,9 +22,9 @@ const node=id=>{if(!nodes.has(id))nodes.set(id,{
  id,value:'',options:[],hidden:true,attrs:{},listeners:{},textContent:'',focus(){this.focused=true},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,fn){this.listeners[k]=fn},replaceChildren(...children){this.options=children}
 });return nodes.get(id)};
 const now=today(),old='2022-05-01';
-const items=[{date:now,detail:'Listrik',amount:50000,category:'Hunian',createdBy:'Danny'},{date:old,detail:'Bensin',amount:30000,category:'Transportasi',createdBy:'Danny'}];
+const items=[{date:now,detail:'Listrik',subcategory:'Tagihan listrik',amount:50000,category:'Hunian',createdBy:'Danny'},{date:old,detail:'Bensin',subcategory:'BBM',amount:30000,category:'Transportasi',createdBy:'Danny'}];
 let visible=[];
-const ctx={$:node,set:(id,v)=>node(id).textContent=v,shown:40,historySelection:'',historyMonthKey:'',historyCategory:'',historyUserScope:'',today,humanDate,monthLabel,rangeFor,inRange,validDate,rupiah,items,scopeItems:()=>items,Option:function(label,value){this.label=label;this.value=value},dropdowns:{sync(){}},transactions:(id,rows)=>{visible=rows},empty:()=>{visible=[]}};
+const ctx={api:{subcategories:[]},$:node,set:(id,v)=>node(id).textContent=v,shown:40,historySelection:'',historyMonthKey:'',historyCategory:'',historyUserScope:'',today,humanDate,monthLabel,rangeFor,inRange,validDate,rupiah,items,scopeItems:()=>items,Option:function(label,value){this.label=label;this.value=value},dropdowns:{sync(){}},transactions:(id,rows)=>{visible=rows},empty:()=>{visible=[]}};
 node('historyCat').options=[{value:''},{value:'Hunian'},{value:'Transportasi'}];
 vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf('function setHistorySearch('),src.indexOf('function refresh()')),ctx);
 ctx.renderHistory();assert.equal(visible.length,1);
@@ -42,5 +42,7 @@ vm.runInContext(src.slice(src.indexOf('function go(p){'),src.indexOf("document.q
 for(const p of ['dashboard','history','insights','settings','settingsTheme','categoryDetail','dashboard']){
  ctx.go(p);assert.equal(node('homeHeader').hidden,p!=='dashboard');assert.equal(pages.filter(n=>!n.hidden).length,1);assert.equal(pages.find(n=>n.id===p).hidden,false);
 }
+ctx.go('history');node('toggleHistorySearch').onclick();node('search').value='BBM';node('search').listeners.input();assert.equal(visible[0].detail,'Bensin');node('toggleHistorySearch').onclick();
+node('toggleHistoryFilter').onclick();node('historyCat').value='Hunian';node('historyCat').onchange();assert.deepEqual(Array.from(node('historySubcategory').options,o=>o.value),['','Tagihan listrik']);
 node('workspace').hidden=true;ctx.go('dashboard');assert.equal(node('homeHeader').hidden,true);
 console.log('PASS: home-only header, identical title/nav icons, global historical search, open/close, filters restored, focused search, filter/search disclosure exclusivity, navigation and login state.');

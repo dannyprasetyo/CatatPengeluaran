@@ -5,6 +5,7 @@ export class Sheets {
  constructor(id,token,fetcher=(url,options)=>globalThis.fetch(url,options)){this.base=root+encodeURIComponent(id);this.token=token;this.fetcher=fetcher;this.width=6;this.last='F'}
  useCreators(){this.width=7;this.last='G';return this}
  useTransactionIds(){this.width=8;this.last='H';return this}
+ useSubcategories(){this.width=9;this.last='I';return this}
  async request(path='',options={}){
   const read=(!options.method||options.method==='GET');
   const headers={Authorization:'Bearer '+this.token,...(options.body!==undefined?{'Content-Type':'application/json'}:{}),...options.headers};
@@ -32,13 +33,13 @@ export class Sheets {
  }
  async values(range,render='UNFORMATTED_VALUE'){return (await this.request('/values/'+encodeURIComponent(range)+'?valueRenderOption='+render+'&dateTimeRenderOption=SERIAL_NUMBER')).values||[]}
  async inspect(){
-  const meta=await this.request('?fields='+encodeURIComponent('properties(title),sheets(properties(sheetId,title,gridProperties(rowCount)),tables(tableId,name,range))'));
+  const meta=await this.request('?fields='+encodeURIComponent('properties(title),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),tables(tableId,name,range))'));
   const s=meta.sheets?.find(x=>x.properties.title==='Pengeluaran');if(!s)throw new Error('Sheet Pengeluaran tidak ditemukan.');
   const header=(await this.values("'Pengeluaran'!A10:"+this.last+"10"))[0]||[];
-  if(!(this.width===8?[...HEADERS,"Created By","Transaction ID"]:this.width===7?[...HEADERS,"Created By"]:HEADERS).every((h,i)=>String(header[i]||'').trim().toLowerCase()===h.toLowerCase()))throw new Error('Header A10:F10 berubah. Aplikasi mengunci penyimpanan untuk melindungi data.');
+  if(!(this.width===9?[...HEADERS,"Created By","Transaction ID","Subkategori"]:this.width===8?[...HEADERS,"Created By","Transaction ID"]:this.width===7?[...HEADERS,"Created By"]:HEADERS).every((h,i)=>String(header[i]||'').trim().toLowerCase()===h.toLowerCase()))throw new Error('Header A10:F10 berubah. Aplikasi mengunci penyimpanan untuk melindungi data.');
   const table=s.tables?.find(t=>t.range?.startRowIndex===9&&(t.range.startColumnIndex??0)===0&&t.range.endColumnIndex===this.width);
   if(!table)throw new Error('Tabel transaksi A10:F tidak ditemukan. Aplikasi berhenti agar tidak menimpa data.');
-  this.meta={sheetId:s.properties.sheetId,tableId:table.tableId,end:table.range.endRowIndex,rowCount:s.properties.gridProperties?.rowCount,tableRange:table.range,title:meta.properties.title,tableName:table.name};
+  this.meta={sheetId:s.properties.sheetId,tableId:table.tableId,end:table.range.endRowIndex,rowCount:s.properties.gridProperties?.rowCount,columnCount:s.properties.gridProperties?.columnCount,tableRange:table.range,title:meta.properties.title,tableName:table.name};
   return this.meta;
  }
  async migrateCreators(){

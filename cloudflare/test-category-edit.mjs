@@ -23,3 +23,14 @@ confirmResponse=true;$('categoryIconGrid').children.find(n=>n.dataset.icon==='ðŸ
 $('categoryForm').onsubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));
 assert.deepEqual(calls,[['Kantor','PATCH','ðŸ’°','Kantor Baru']]);assert.equal($('categoryFormTitle').textContent,'Tambah kategori');assert.equal($('cancelCategoryEdit').hidden,true);assert.equal(messages.at(-1),'Kategori dan 3 transaksi diperbarui di Google Sheets.');assert.equal(ctx.historyCategory,'Kantor Baru');
 console.log('PASS: category edit buttons, prefilled name and icon, cancel, rename confirmation, saved PATCH request and return to add mode.');
+// Parent-scoped optional dropdowns and legacy values.
+ctx.api.staging={active:true};
+ctx.api.subcategories=[{category:'Kantor Baru',name:'Peralatan'},{category:'Parkir',name:'Mobil'}];
+$('category').value='Kantor Baru';ctx.setSubcategoryOptions();
+assert.deepEqual($('subcategory').children.map(n=>n.value),['','Peralatan']);assert.equal($('subcategoryField').hidden,false);
+$('category').value='Parkir';ctx.setSubcategoryOptions('Sejarah lama');
+assert.deepEqual($('subcategory').children.map(n=>n.value),['','Mobil','Sejarah lama']);assert.equal($('subcategory').value,'Sejarah lama');
+$('category').value='Tidak ada';ctx.setSubcategoryOptions();assert.equal($('subcategoryField').hidden,true);assert.equal($('subcategory').value,'');
+ctx.updateCats();const parentRow=$('categoryList').children[0];assert.equal(parentRow.children[1].textContent,'1 subkategori');parentRow.children[1].onclick();
+assert.equal($('categoryList').children[0].children[2].children[0].children[0].textContent,'Peralatan');
+console.log('PASS: optional dropdowns, parent scoping, historical subcategory preservation, expandable reference management.');

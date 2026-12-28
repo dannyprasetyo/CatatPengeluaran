@@ -12,7 +12,7 @@ const env={DB,GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'mock-secret',OWNER_E
 const writer=new SheetWriter({},env);env.WRITER={idFromName:x=>x,get:()=>writer};
 const headers=['Tanggal','Kategori','Detail','Nominal','Rekening','Bulan'];
 const rows=[[serial('2026-12-01'),'Kantor','Old',12000,'','Desember 2026']];
-let width=6,end=15,who=owner,writes=0,reads=0,occupiedG=false,occupiedH=false,failSheets=false,failWriteAfterApply=false;
+let width=6,end=15,who=owner,writes=0,reads=0,occupiedG=false,occupiedH=false,occupiedI=false,failSheets=false,failWriteAfterApply=false;
 const writeRequests=[];
 const json=(x,status=200)=>new Response(JSON.stringify(x),{status});
 globalThis.fetch=async (url,options={})=>{
@@ -35,8 +35,8 @@ globalThis.fetch=async (url,options={})=>{
   }if(failWriteAfterApply){failWriteAfterApply=false;throw new Error('Lost Google write response')};return json({});
  }
  reads++;
- const match=decodeURIComponent(url).match(/!([ABGH])(\d+):([BFGH])(\d+)/);
- if(match){const [,a,start,b,stop]=match;if(a==='G'&&occupiedG||a==='H'&&occupiedH)return json({values:[['Existing data']]});const data=Array.from({length:Number(stop)-Number(start)+1},(_,i)=>{const r=Number(start)+i;return (r===10?headers:rows[r-11]||[]).slice(a.charCodeAt(0)-65,b.charCodeAt(0)-64)});while(data.length&&!data.at(-1).some(v=>v!==null&&v!==undefined&&v!==''))data.pop();return json({values:data});}
+ const match=decodeURIComponent(url).match(/!([ABGHI])(\d+):([BFGHI])(\d+)/);
+ if(match){const [,a,start,b,stop]=match;if(a==='G'&&occupiedG||a==='H'&&occupiedH||a==='I'&&occupiedI)return json({values:[['Existing data']]});const data=Array.from({length:Number(stop)-Number(start)+1},(_,i)=>{const r=Number(start)+i;return (r===10?headers:rows[r-11]||[]).slice(a.charCodeAt(0)-65,b.charCodeAt(0)-64)});while(data.length&&!data.at(-1).some(v=>v!==null&&v!==undefined&&v!==''))data.pop();return json({values:data});}
  return json({properties:{title:'Mock'},sheets:[{properties:{sheetId:1,title:'Pengeluaran',gridProperties:{rowCount:20}},tables:[{name:'Pengeluaran',tableId:'t',range:{sheetId:1,startRowIndex:9,startColumnIndex:0,endColumnIndex:width,endRowIndex:end}}]}]});
 };
 const call=(path,method='GET',cookie='',body)=>worker.fetch(new Request(origin+path,{method,headers:{cookie,origin,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env);
@@ -228,3 +228,64 @@ assert.equal((await patch('Operasional Kantor','Kantor Offline','💼')).status,
 assert.ok((await (await call('/api/categories','GET',a.cookie)).json()).categories.includes('Operasional Kantor'));
 failSheets=false;
 console.log('PASS: 1,252 historical categories renamed atomically in D1 and only B in Sheets; unrelated data and creator/IDs preserved, stale revisions rejected, lost acknowledgement retry and offline preflight safe.');
+
+// Optional subcategories: preserve physical H identities, add I only when safe.
+const subPath='/api/subcategories',parent='Operasional Kantor';
+const subcall=(method,body,cookie=a.cookie)=>call(subPath,method,cookie,body);
+assert.equal((await subcall('POST',{category:parent,name:'ATK'},memberSession.cookie)).status,403);
+assert.equal((await subcall('POST',{category:'Tidak ada',name:'ATK'})).status,400);
+assert.equal((await subcall('POST',{category:parent,name:'ATK'})).status,200);
+assert.equal((await subcall('POST',{category:parent,name:'atk'})).status,409);
+assert.equal((await subcall('POST',{category:'Parkir',name:'ATK'})).status,200);
+assert.equal((await subcall('POST',{category:'Parkir',name:'Mobil'})).status,200);
+const beforeI=structuredClone(rows);
+occupiedI=true;let writesBeforeI=writes;
+await worker.scheduled({},env);
+assert.equal(width,8);assert.equal(writes,writesBeforeI);
+assert.deepEqual(rows,beforeI);
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.match(data.staging.error,/Kolom I/);
+occupiedI=false;
+await worker.scheduled({},env);
+assert.equal(width,9);assert.equal(headers[7],'Transaction ID');assert.equal(headers[8],'Subkategori');
+assert.deepEqual(rows.map(r=>r.slice(0,8)),beforeI);
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.equal(data.staging.error,'');assert.equal(data.rows.length,beforeI.length);
+assert.ok(data.rows.every(r=>r.length===7));assert.equal(data.subcategories.length,3);
+const subId=crypto.randomUUID(),subVals=[serial('2026-12-29'),parent,'Pulpen',17000,'','Desember 2026'];
+assert.equal((await call('/api/transactions','POST',memberSession.cookie,{id:subId,values:subVals,subcategory:'Mobil',compact:true})).status,400);
+const newSub=await call('/api/transactions','POST',memberSession.cookie,{id:subId,values:subVals,subcategory:'ATK',compact:true});
+assert.equal(newSub.status,200);const newChange=(await newSub.json()).change;
+assert.equal(newChange.data[6],'Ayu');assert.equal(newChange.data[7],'ATK');
+assert.equal((await call('/api/transactions','POST',memberSession.cookie,{id:subId,values:subVals,subcategory:'ATK',compact:true})).status,200);
+await worker.scheduled({},env);
+assert.deepEqual(rows.find(r=>r[7]===subId),[...subVals,'Ayu',subId,'ATK']);
+data=await (await call('/api/transactions','GET',a.cookie)).json();assert.equal(target(data,subId).raw[7],'ATK');
+assert.equal((await subcall('PATCH',{category:parent,name:'ATK',newName:'Perlengkapan'})).status,200);
+assert.equal(rows.find(r=>r[7]===subId)[8],'Perlengkapan');
+assert.equal(rows.find(r=>r[7]===subId)[6],'Ayu');
+assert.ok((await (await subcall('GET')).json()).subcategories.some(x=>x.category==='Parkir'&&x.name==='ATK'));
+assert.equal((await patch(parent,'Kantor Akhir','💼')).status,200);
+data=await (await call('/api/transactions','GET',a.cookie)).json();
+assert.ok(data.subcategories.some(x=>x.category==='Kantor Akhir'&&x.name==='Perlengkapan'));
+assert.deepEqual(rows.find(r=>r[7]===subId).slice(6),['Ayu',subId,'Perlengkapan']);
+const subTarget=target(data,subId);
+assert.equal((await subcall('DELETE',{category:'Kantor Akhir',name:'Perlengkapan'})).status,200);
+const legacyEdit=await call('/api/transactions','PATCH',memberSession.cookie,{target:subTarget,values:[...subVals.slice(0,1),'Kantor Akhir','Pulpen baru',...subVals.slice(3)],subcategory:'Perlengkapan',compact:true});
+assert.equal(legacyEdit.status,200);const legacyChange=(await legacyEdit.json()).change;
+assert.equal(legacyChange.data[7],'Perlengkapan');
+const cleared=await call('/api/transactions','PATCH',memberSession.cookie,{target:{...legacyChange,raw:legacyChange.data},values:[...subVals.slice(0,1),'Kantor Akhir','Pulpen baru',...subVals.slice(3)],subcategory:'',compact:true});
+assert.equal(cleared.status,200);assert.equal((await cleared.json()).change.data.length,7);
+await worker.scheduled({},env);
+assert.equal(rows.find(r=>r[7]===subId)[8],'');
+console.log('PASS: safe I migration, occupied column protection, optional legacy rows, scoped references, member checks, idempotence, syncing H/I, subcategory rename, parent rename, historical deletion and clearing.');
+// Scanned receipts accept only ref-validated subcategories and preserve the actor.
+const parkVals=[serial('2026-12-29'),'Parkir','Parkir dari nota',5000,'','Desember 2026'];
+const scanId=crypto.randomUUID(),scanTx=crypto.randomUUID(),badScan={id:scanId,rows:[{id:scanTx,values:parkVals,subcategory:'Bensin'}]};
+assert.equal((await call('/api/receipts','POST',memberSession.cookie,badScan)).status,400);
+const okScan={...badScan,rows:[{id:scanTx,values:parkVals,subcategory:'Mobil'}]};
+assert.equal((await call('/api/receipts','POST',memberSession.cookie,okScan)).status,200);
+assert.equal((await call('/api/receipts','POST',memberSession.cookie,okScan)).status,200);
+await worker.scheduled({},env);
+assert.deepEqual(rows.find(r=>r[7]===scanTx),[...parkVals,'Ayu',scanTx,'Mobil']);
+console.log('PASS: receipt subcategory validation, atomic/idempotent insertion and I sync.');

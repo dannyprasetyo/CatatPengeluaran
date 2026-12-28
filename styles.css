@@ -800,3 +800,21 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .nav.nav-centered>button.active .nav-icon{stroke-width:2}
 body:has(#homeHeader[hidden]) main{padding-top:max(14px,env(safe-area-inset-top))}
 @media(max-width:350px){.history-heading .menu-title{gap:5px}.history-heading .menu-title>.menu-icon{width:21px;height:21px;flex-basis:21px}.history-heading .menu-title h1{font-size:1.28rem}.page-actions{gap:4px}.page-actions .page-action{width:38px;height:38px;flex-basis:38px}}
+
+/* Optional nested categories; compact, theme-aware controls. */
+.subcategory-parent{border-bottom:1px solid var(--line);padding-bottom:4px}
+.subcategory-parent:last-child{border-bottom:0}
+.subcategory-parent .reference-row{border-bottom:0}
+.subcategory-expand{min-height:36px;background:transparent;color:var(--accent);font-size:.8rem;text-align:left;padding:5px 8px 5px 44px;width:100%;font-weight:650}
+.subcategory-expand::after{content:" ›";display:inline-block;margin-left:4px;transition:transform .18s}
+.subcategory-expand[aria-expanded="true"]::after{transform:rotate(90deg)}
+.subcategory-manager{margin:0 0 6px 14px;padding:0 0 8px 12px;border-left:2px solid var(--line);display:grid;gap:4px;min-width:0}
+.subcategory-row{display:flex;align-items:center;gap:5px;min-height:44px;border-bottom:1px solid var(--line)}
+.subcategory-row>span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.86rem}
+.subcategory-form{display:flex;align-items:end;gap:6px;flex-wrap:wrap}
+.subcategory-form label{flex:1;min-width:130px}
+.subcategory-form .secondary{padding:8px 10px;min-height:44px;font-size:.8rem}
+.subcategory-drill-row{display:grid;grid-template-columns:minmax(0,1fr) auto 12px;align-items:center;gap:8px;padding:8px 6px;min-height:48px;width:100%;background:transparent;color:var(--text);text-align:left;border-bottom:1px solid var(--line);font-size:.85rem}
+.subcategory-drill-row:last-child{border-bottom:0}
+.subcategory-drill-row[aria-pressed="true"]{background:var(--soft);color:var(--accent);border-radius:10px}
+.subcategory-drill-row strong{overflow-wrap:anywhere}
