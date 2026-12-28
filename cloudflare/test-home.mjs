@@ -135,3 +135,12 @@ assert.match(css,/#busy\.launching \.launch-logo\{display:block;width:64px;heigh
 const manifest=JSON.parse(readFileSync(new URL('../manifest.webmanifest',import.meta.url),'utf8'));
 assert.equal(manifest.background_color,'#000000');assert.equal(manifest.theme_color,'#000000');
 console.log('PASS: dashboard year picker, historical years, preserved selection, compact black splash.');
+
+
+// Both approved I-style icons show closed lashes, not a strikethrough, when masked.
+assert.equal((home.match(/class="privacy-eye-open"/g)||[]).length,2);
+assert.equal((home.match(/class="privacy-eye-closed"/g)||[]).length,2);
+assert.match(css,/\.privacy-toggle\[aria-pressed="true"\] \.privacy-eye-closed\{opacity:1\}/);
+assert.match(css,/\.privacy-toggle\[aria-pressed="true"\] \.privacy-eye-open\{opacity:0\}/);
+assert.ok(!css.includes('.privacy-eye::after'));
+console.log('PASS: approved closed-eye icons on both buttons; visibility controls unchanged.');

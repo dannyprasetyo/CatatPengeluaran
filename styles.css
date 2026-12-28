@@ -536,12 +536,13 @@ img.connect-symbol{box-shadow:0 7px 20px #087f7b33;}
 .privacy-toggle-hero{position:absolute;right:14px;top:12px;background:#ffffff1c;color:#fff;z-index:2}
 .privacy-toggle-hero:hover{background:#ffffff2b}
 .hero-total-label{padding-right:48px}
-.privacy-eye{position:relative;display:grid;place-items:center;width:25px;height:25px}
-.privacy-eye::before{content:'';position:absolute;width:15px;height:15px;border:1.8px solid currentColor;border-radius:75% 0;transform:rotate(45deg)}
-.privacy-eye>span{width:6px;height:6px;border:1.5px solid currentColor;border-radius:50%;transition:opacity .18s ease}
-.privacy-toggle[aria-pressed="true"] .privacy-eye>span{opacity:0}
-.privacy-toggle[aria-pressed="true"] .privacy-eye::after{content:'';position:absolute;width:24px;height:1.8px;border-radius:2px;background:currentColor;transform:rotate(45deg)}
-@media(prefers-reduced-motion:reduce){.privacy-toggle,.privacy-eye>span{transition:none}}
+.privacy-eye{display:block;width:27px;height:27px;flex-shrink:0}
+.privacy-eye-open,.privacy-eye-closed{transition:opacity .18s ease}
+.privacy-eye-open{opacity:1}
+.privacy-eye-closed{opacity:0}
+.privacy-toggle[aria-pressed="true"] .privacy-eye-open{opacity:0}
+.privacy-toggle[aria-pressed="true"] .privacy-eye-closed{opacity:1}
+@media(prefers-reduced-motion:reduce){.privacy-toggle,.privacy-eye-open,.privacy-eye-closed{transition:none}}
 /* Chart animation is presentation-only; values and click targets never change. */
 @property --donut-sweep{syntax:"<angle>";inherits:false;initial-value:360deg}
 .category-donut{position:relative;isolation:isolate;width:clamp(126px,44vw,148px);height:auto;aspect-ratio:1}
