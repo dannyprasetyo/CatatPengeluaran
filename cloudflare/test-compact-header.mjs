@@ -24,7 +24,7 @@ const node=id=>{if(!nodes.has(id))nodes.set(id,{
 const now=today(),old='2022-05-01';
 const items=[{date:now,detail:'Listrik',subcategory:'Tagihan listrik',amount:50000,category:'Hunian',createdBy:'Danny'},{date:old,detail:'Bensin',subcategory:'BBM',amount:30000,category:'Transportasi',createdBy:'Danny'}];
 let visible=[];
-const ctx={api:{subcategories:[]},$:node,set:(id,v)=>node(id).textContent=v,shown:40,historySelection:'',historyMonthKey:'',historyCategory:'',historyUserScope:'',today,humanDate,monthLabel,rangeFor,inRange,validDate,rupiah,items,scopeItems:()=>items,Option:function(label,value){this.label=label;this.value=value},dropdowns:{sync(){}},transactions:(id,rows)=>{visible=rows},empty:()=>{visible=[]}};
+const ctx={subcategoryLabel:(category,name)=>'🏷️  '+name,api:{subcategories:[]},$:node,set:(id,v)=>node(id).textContent=v,shown:40,historySelection:'',historyMonthKey:'',historyCategory:'',historyUserScope:'',today,humanDate,monthLabel,rangeFor,inRange,validDate,rupiah,items,scopeItems:()=>items,Option:function(label,value){this.label=label;this.value=value},dropdowns:{sync(){}},transactions:(id,rows)=>{visible=rows},empty:()=>{visible=[]}};
 node('historyCat').options=[{value:''},{value:'Hunian'},{value:'Transportasi'}];
 vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf('function setHistorySearch('),src.indexOf('function refresh()')),ctx);
 ctx.renderHistory();assert.equal(visible.length,1);

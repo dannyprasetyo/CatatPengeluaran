@@ -15,7 +15,7 @@ function loadEngine(){
  }).catch(e=>{enginePromise=null;throw e});
  return enginePromise;
 }
-export function createReceiptScanner({categories,subcategoryNames=()=>[],categoryLabel,photoReady,refreshPhoto,save,canOpen,enhanceSelect=()=>{},syncPickers=()=>{}}){
+export function createReceiptScanner({categories,subcategoryNames=()=>[],subcategoryLabel=(category,name)=>name,categoryLabel,photoReady,refreshPhoto,save,canOpen,enhanceSelect=()=>{},syncPickers=()=>{}}){
  let photo=null,preview='',mode='nota',items=[],generation=0,worker=null,scanning=false,saving=false,retry=null;
  const dialog=$('receiptDialog');
  let suggestedCrop=null;
@@ -33,7 +33,7 @@ export function createReceiptScanner({categories,subcategoryNames=()=>[],categor
  }
  function subcategorySelect(category,id,value='',onChange=()=>{}){
   const wrap=el('div','receipt-subcategory'),select=el('select');select.id=id;select.setAttribute('aria-label','Subkategori (opsional)');
-  const names=subcategoryNames(category);select.append(new Option('Tanpa subkategori',''),...names.map(n=>new Option(n,n)));select.value=names.includes(value)?value:'';select.onchange=()=>onChange(select.value);wrap.hidden=!names.length;wrap.append(select);return {wrap,select};
+  const names=subcategoryNames(category);select.append(new Option('Tanpa subkategori',''),...names.map(n=>new Option(subcategoryLabel(category,n),n)));select.value=names.includes(value)?value:'';select.onchange=()=>onChange(select.value);wrap.hidden=!names.length;wrap.append(select);return {wrap,select};
  }
  function renderCategory(value){
   const select=categorySelect(value);select.id='receiptSingleCategory';

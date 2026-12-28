@@ -1,13 +1,16 @@
 // Reference records are scoped to their exact parent category and live in D1.
+import {defaultSubcategoryIcon,isCategoryIcon} from "../category-icons.js";
 const initialized=new WeakSet();
 export async function initSubcategories(env){
  if(initialized.has(env.DB))return;
- await env.DB.prepare('CREATE TABLE IF NOT EXISTS catkeu_subcategories (category TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(category,name))').run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS catkeu_subcategories (category TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, icon TEXT NOT NULL DEFAULT '', PRIMARY KEY(category,name))").run();
+ const columns=(await env.DB.prepare('PRAGMA table_info(catkeu_subcategories)').all()).results;
+ if(!columns.some(c=>c.name==='icon'))await env.DB.prepare("ALTER TABLE catkeu_subcategories ADD COLUMN icon TEXT NOT NULL DEFAULT ''").run();
  initialized.add(env.DB);
 }
 export async function readSubcategories(env){
  await initSubcategories(env);
- return (await env.DB.prepare('SELECT category,name FROM catkeu_subcategories ORDER BY category,name').all()).results;
+ return (await env.DB.prepare('SELECT category,name,icon FROM catkeu_subcategories ORDER BY category,name').all()).results.map(r=>({...r,icon:isCategoryIcon(r.icon)?r.icon:defaultSubcategoryIcon(r.name)}));
 }
 export async function hasSubcategories(env){
  await initSubcategories(env);

@@ -2,7 +2,7 @@ import {saveReceipt} from './receipts.mjs';
 import {DRIVE_SCOPE,configured as driveConfigured,folderId,driveRecord,saveDriveAuth,confirmFolder,listAttachments,uploadAttachment,getAttachment,detachAttachment} from './attachments.mjs';
 import {stageMeta,readStage,stageWrite,activateStage,synchronizeStage,resolveStage} from './staging.mjs';
 import {initSubcategories,readSubcategories} from './subcategories.mjs';
-import {isCategoryIcon} from '../category-icons.js';
+import {isCategoryIcon,defaultSubcategoryIcon} from '../category-icons.js';
 import {owner,enabled,initMembers,findMember,members,serviceToken} from './members.mjs';
 import {Sheets} from '../sheets.js';
 import {dateFrom,rowValues} from '../model.js';
@@ -175,30 +175,32 @@ async function subcategories(req,env){
  if(req.method==='GET')return json({subcategories:await readSubcategories(env)});
  if(auth.user.role!=='admin')bad(403,'Hanya admin dapat mengubah subkategori.');
  const d=await body(req),category=categoryName(d?.category),name=categoryName(d?.name);
+ if(req.method!=='DELETE'&&d.icon!==undefined&&!isCategoryIcon(d.icon))bad(400,'Pilih ikon dari daftar yang tersedia.');
  const {names}=await readCategories(env);
  if(!names.includes(category))bad(400,'Pilih kategori dari Referensi Data.');
  const refs=await readSubcategories(env),existing=refs.find(r=>r.category===category&&r.name.toLowerCase()===name.toLowerCase());
  if(req.method==='POST'){
   if(existing)bad(409,'Subkategori sudah tersedia.');
   if(refs.filter(r=>r.category===category).length>=100)bad(400,'Maksimal 100 subkategori per kategori.');
-  await env.DB.prepare('INSERT INTO catkeu_subcategories (category,name) VALUES (?,?)').bind(category,name).run();
+  await env.DB.prepare('INSERT INTO catkeu_subcategories (category,name,icon) VALUES (?,?,?)').bind(category,name,d.icon??defaultSubcategoryIcon(name)).run();
  }else{
   if(existing?.name!==name)bad(409,'Subkategori sudah berubah. Muat ulang.');
   if(req.method==='DELETE'){
    await env.DB.prepare('DELETE FROM catkeu_subcategories WHERE category=? AND name=?').bind(category,name).run();
   }else{
-   const newName=categoryName(d.newName);
+   const newName=categoryName(d.newName??name),icon=d.icon??existing.icon;
    if(refs.some(r=>r.category===category&&r.name!==name&&r.name.toLowerCase()===newName.toLowerCase()))bad(409,'Subkategori sudah tersedia.');
    if(newName!==name){
     const before=await synchronizeStage(env,{renameSub:{category,name}});
     if(!before||before.staging.error||before.staging.pending||before.staging.conflicts)bad(409,before?.staging.error||'Selesaikan sinkronisasi atau konflik sebelum mengganti nama subkategori.');
     const [,changed]=await env.DB.batch([
-     env.DB.prepare('UPDATE catkeu_subcategories SET name=? WHERE category=? AND name=?').bind(newName,category,name),
+     env.DB.prepare('UPDATE catkeu_subcategories SET name=?,icon=? WHERE category=? AND name=?').bind(newName,icon,category,name),
      env.DB.prepare("UPDATE catkeu_stage_rows SET data=json_set(data,'$[7]',?),state='pending',error='',rev=rev+1 WHERE data IS NOT NULL AND json_extract(data,'$[1]')=? AND json_extract(data,'$[7]')=?").bind(newName,category,name)
     ]);
     let pending=true;try{const after=await synchronizeStage(env);pending=!after||!!after.staging.error||!!after.staging.pending||!!after.staging.conflicts}catch{}
     return json({subcategories:await readSubcategories(env),rename:{count:changed.meta?.changes??0,pending}});
    }
+   if(d.icon!==undefined)await env.DB.prepare('UPDATE catkeu_subcategories SET icon=? WHERE category=? AND name=?').bind(icon,category,name).run();
   }
  }
  return json({subcategories:await readSubcategories(env)});

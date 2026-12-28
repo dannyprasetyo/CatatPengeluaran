@@ -26,3 +26,9 @@ export function defaultCategoryIcon(name){
  const key=String(name??'').trim().toLowerCase();
  return Object.hasOwn(defaults,key)?defaults[key]:DEFAULT_ICON;
 }
+
+// Reuse the same icon catalog for subcategories; familiar labels get a sensible default.
+export function defaultSubcategoryIcon(name){
+ const key=String(name??'').trim().toLowerCase();
+ return ICON_OPTIONS.find(x=>x.label.toLowerCase()===key)?.icon||defaultCategoryIcon(name);
+}

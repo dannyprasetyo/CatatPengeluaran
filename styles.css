@@ -818,3 +818,14 @@ body:has(#homeHeader[hidden]) main{padding-top:max(14px,env(safe-area-inset-top)
 .subcategory-drill-row:last-child{border-bottom:0}
 .subcategory-drill-row[aria-pressed="true"]{background:var(--soft);color:var(--accent);border-radius:10px}
 .subcategory-drill-row strong{overflow-wrap:anywhere}
+
+/* Subcategory icons share the existing theme-aware picker and badge. */
+.subcategory-identity,.subcategory-drill-identity{display:flex;align-items:center;gap:7px;min-width:0}
+.subcategory-identity>span:last-child,.subcategory-drill-identity strong{min-width:0;overflow-wrap:anywhere}
+.subcategory-badge{width:30px;height:30px;flex:0 0 30px;border-radius:9px;font-size:1.02rem}
+.subcategory-form{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.subcategory-form label{min-width:0}
+.subcategory-icon-control{min-width:0}
+.subcategory-icon-picker{min-height:44px;padding:6px 9px;gap:8px}
+.subcategory-icon-grid{margin-top:5px;max-height:216px}
+.subcategory-form-actions{display:flex;justify-content:flex-end;gap:8px}
