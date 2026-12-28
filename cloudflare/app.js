@@ -276,13 +276,17 @@ function txRow(t,showOptions=false){
  editBtn.type=deleteBtn.type='button';editBtn.onclick=()=>{closeHistoryMenus();openEditor(t)};deleteBtn.onclick=()=>{closeHistoryMenus();deleteTransaction(t)};
  menu.append(editBtn,deleteBtn);options.append(toggle,menu);wrap.append(b,options);return wrap;
 }
-function transactions(id,list){
+function transactions(id,list,filtered=list){
  if(!list.length){empty(id,id==='historyList'?'Belum ada transaksi yang sesuai pada bulan dan tahun ini.':'Belum ada transaksi pada periode ini.');return}
  if(id!=='historyList'){$(id).replaceChildren(...list.map(t=>txRow(t)));return}
- const byDate=new Map();
+ const byDate=new Map(),dailyTotals=new Map();
+ // Sum the entire filtered day, even when some of its transactions are below Load more.
+ for(const t of filtered)dailyTotals.set(t.date,(dailyTotals.get(t.date)||0)+t.amount);
  for(const t of list){if(!byDate.has(t.date))byDate.set(t.date,[]);byDate.get(t.date).push(t)}
  $(id).replaceChildren(...[...byDate].map(([date,rows])=>{
-  const group=el('section','panel history-day'),heading=el('h2','history-day-date',humanDate(date));
+  const group=el('section','panel history-day'),heading=el('h2','history-day-head');
+  const total=el('span','history-day-total','Total '+rupiah(dailyTotals.get(date)||0));
+  heading.append(total,el('span','history-day-date',humanDate(date)));
   group.append(heading,...rows.map(t=>txRow(t,true)));return group;
  }));
 }
@@ -525,7 +529,7 @@ function renderHistory(){
  }):inRange(scopeItems(historyUserScope),r).filter(t=>(!historyCategory||t.category===historyCategory)&&(!historySubcategory||t.subcategory===historySubcategory));
  set('historyCount',filtered.length+' transaksi');
  if(searching&&!filtered.length)empty('historyList','Tidak ada transaksi yang cocok di seluruh data.');
- else transactions('historyList',filtered.slice(0,shown));
+ else transactions('historyList',filtered.slice(0,shown),filtered);
  $('more').hidden=filtered.length<=shown;
  dropdowns.sync();
 }
