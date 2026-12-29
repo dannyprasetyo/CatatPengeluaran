@@ -5,7 +5,7 @@ const root=fileURLToPath(new URL('../',import.meta.url)),dist=path.join(root,'di
 await rm(dist,{recursive:true,force:true});
 await mkdir(dist,{recursive:true});
 for(const name of ['styles.css','appearance.js','model.js','category-icons.js','manifest.webmanifest'])await copyFile(path.join(root,name),path.join(dist,name));
-for(const name of ['app.js','index.html','sw.js','browser-sheets.js','dropdowns.js','calendar.js','back-navigation.js','attachment-ui.js','drive-picker.js','receipt-parser.js','receipt-scanner.js','receipt-image.js','amount-keypad.js','import-parser.js','import-files.js','import-ui.js'])await copyFile(path.join(root,'cloudflare',name),path.join(dist,name));
+for(const name of ['app.js','index.html','sw.js','browser-sheets.js','dropdowns.js','calendar.js','back-navigation.js','attachment-ui.js','drive-picker.js','receipt-parser.js','receipt-scanner.js','receipt-image.js','amount-keypad.js','import-parser.js','import-files.js','import-ui.js','export-model.js','export-ui.js','export-pdf.js'])await copyFile(path.join(root,'cloudflare',name),path.join(dist,name));
 // Self-host the pinned OCR engine and language data. Downloaded on first use only.
 const ocr=path.join(dist,'ocr'),modules=path.join(root,'node_modules');
 await mkdir(path.join(ocr,'core'),{recursive:true});await mkdir(path.join(ocr,'lang'),{recursive:true});
@@ -19,6 +19,13 @@ await copyFile(path.join(modules,'pdfjs-dist','LICENSE'),path.join(libs,'PDFJS-L
 for(const f of ['cmaps','standard_fonts'])await cp(path.join(modules,'pdfjs-dist',f),path.join(libs,f),{recursive:true});
 await copyFile(path.join(modules,'exceljs','dist','exceljs.min.js'),path.join(libs,'exceljs.min.js'));
 await copyFile(path.join(modules,'exceljs','LICENSE'),path.join(libs,'EXCELJS-LICENSE'));
+const exportLibs=path.join(dist,'export-libs');
+await mkdir(exportLibs,{recursive:true});
+await copyFile(path.join(modules,'pdf-lib','dist','pdf-lib.min.js'),path.join(exportLibs,'pdf-lib.min.js'));
+await copyFile(path.join(modules,'pdf-lib','LICENSE.md'),path.join(exportLibs,'PDF-LIB-LICENSE.md'));
+await copyFile(path.join(modules,'@pdf-lib','fontkit','dist','fontkit.umd.min.js'),path.join(exportLibs,'fontkit.umd.min.js'));
+for(const f of ['noto-sans-latin-400-normal.woff','noto-sans-latin-700-normal.woff'])await copyFile(path.join(modules,'@fontsource','noto-sans','files',f),path.join(exportLibs,f));
+await copyFile(path.join(modules,'@fontsource','noto-sans','LICENSE'),path.join(exportLibs,'NOTO-SANS-LICENSE'));
 await cp(path.join(root,'icons'),path.join(dist,'icons'),{recursive:true});
 await writeFile(path.join(dist,'_headers'),`/*
   X-Content-Type-Options: nosniff

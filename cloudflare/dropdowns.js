@@ -1,7 +1,7 @@
 // Native values remain the single source of truth; the anchored popover is presentation only.
-const TITLES={importCreator:'Pengguna',importEditCategory:'Kategori',importEditSubcategory:'Subkategori',period:'Periode',monthChoice:'Bulan',yearChoice:'Tahun',historyMonthChoice:'Bulan',historyYearChoice:'Tahun',dashUser:'Data pengguna',historyUser:'Data pengguna',insightUser:'Data pengguna',historyCat:'Kategori',category:'Kategori',subcategory:'Subkategori',historySubcategory:'Subkategori'};
-const GRID=new Set(['monthChoice','yearChoice','historyMonthChoice','historyYearChoice']);
-const SEARCH=new Set(['category','historyCat','subcategory','historySubcategory','account','dashUser','historyUser','insightUser']);
+const TITLES={exportUser:'Data pengguna',exportPeriod:'Periode',exportMonth:'Bulan',exportYear:'Tahun',exportCategory:'Kategori',exportSubcategory:'Subkategori',importCreator:'Pengguna',importEditCategory:'Kategori',importEditSubcategory:'Subkategori',period:'Periode',monthChoice:'Bulan',yearChoice:'Tahun',historyMonthChoice:'Bulan',historyYearChoice:'Tahun',dashUser:'Data pengguna',historyUser:'Data pengguna',insightUser:'Data pengguna',historyCat:'Kategori',category:'Kategori',subcategory:'Subkategori',historySubcategory:'Subkategori'};
+const GRID=new Set(['exportMonth','exportYear','monthChoice','yearChoice','historyMonthChoice','historyYearChoice']);
+const SEARCH=new Set(['exportUser','exportCategory','exportSubcategory','category','historyCat','subcategory','historySubcategory','account','dashUser','historyUser','insightUser']);
 const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const normalized=s=>String(s).toLocaleLowerCase('id').trim();
 export function visibleOptions(options,query=''){
