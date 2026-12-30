@@ -25,10 +25,10 @@ Object.assign(globalThis,{FileReader:Reader,Image:Picture,document:{getElementBy
  const c={width:0,height:0,getContext(){return {fillRect(){},drawImage(img){c.src=img.buf}}},async toBlob(cb,type,q){try{const data=await sharp(c.src).resize(c.width,c.height).flatten({background:'white'}).jpeg({quality:Math.round(q*100)}).toBuffer();cb(new Blob([data],{type}))}catch{cb(null)}}};return c
 }}});
 const fetchReal=globalThis.fetch;
-let readyPhotos=[],downloads=0,downloadFailure=false;
+let readyPhotos=[],downloads=0,downloadFailure=false,statusReady=true,statusGate=null;
 globalThis.fetch=async(path,options={})=>{
  if(path.startsWith('blob:'))return fetchReal(path,options);
- if(path.includes('/status'))return Response.json({ready:true,staging:true,configured:true,authorized:true});
+ if(path.includes('/status')){if(statusGate)await statusGate;return Response.json({ready:statusReady,staging:true,configured:true,authorized:statusReady})}
  if(options.method==='POST'){uploads.push({path,body:Buffer.from(await options.body.arrayBuffer())});return Response.json({ok:true})}
  if(path.includes('/file?')){downloads++;if(downloadFailure)return Response.json({error:'Gagal membaca foto fixture.'},{status:502});return new Response(uploads[0].body,{headers:{'content-type':'image/jpeg'}})}
  return Response.json({attachments:readyPhotos})
@@ -57,6 +57,28 @@ assert.equal(el('editorPhotoMenu').open,false);
 ui.setBusy(true);assert.equal(el('editorPhotoTrigger').disabled,true);ui.setBusy(false);
 assert.equal(el('editorPhotoTrigger').disabled,false);
 console.log('PASS: photo menu aligned to trigger, all 3 file pickers, no empty preview, cancel and busy guard.');
+// Status can be slow or disconnected when the editor opens. The trigger must never vanish.
+ui.reset();statusReady=false;
+let resolveStatus;
+statusGate=new Promise(resolve=>resolveStatus=resolve);
+const checking=ui.refreshStatus();
+ui.prepareEditor(null);assert.equal(el('editorPhotoTrigger').hidden,false);
+assert.equal(el('editorPhotoTrigger').disabled,false);
+el('editorPhotoTrigger').onclick();assert.equal(el('editorPhotoMenu').open,true);
+assert.equal(el('choosePhoto').disabled,true);assert.match(el('editorPhotoMenuStatus').textContent,/Memeriksa/);
+resolveStatus();await checking;statusGate=null;
+assert.equal(el('editorPhotoMenu').open,true);assert.equal(el('editorPhotoTrigger').hidden,false);
+assert.match(el('editorPhotoMenuStatus').textContent,/Folder Drive belum terhubung/);
+assert.equal(el('retryPhotoStatus').hidden,false);
+statusReady=true;await ui.refreshStatus();
+assert.equal(el('editorPhotoMenu').open,true);assert.equal(el('choosePhoto').disabled,false);
+assert.equal(el('editorPhotoMenuStatus').hidden,true);ui.closeMenu();
+api.staging.active=false;ui.prepareEditor(null);assert.equal(el('editorPhotoTrigger').hidden,false);
+el('editorPhotoTrigger').onclick();assert.equal(el('choosePhoto').disabled,true);
+assert.match(el('editorPhotoMenuStatus').textContent,/Penyimpanan cepat belum aktif/);ui.closeMenu();
+api.staging.active=true;ui.prepareEditor(null);
+console.log('PASS: attachment trigger always visible; pending, disconnected, restored and inactive staging status shown without closing menu.');
+
 
 const src=sharp({create:{width:2400,height:1200,channels:4,background:'#01ceaf80'}});
 const sample=await src.clone().png().toBuffer(),jpg=await src.clone().jpeg().toBuffer(),webp=await src.clone().webp().toBuffer();

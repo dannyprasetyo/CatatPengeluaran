@@ -4,7 +4,7 @@ import {createReceiptScanner} from './receipt-scanner.js';
 import {createAmountKeypad} from './amount-keypad.js';
 import {createBackNavigation} from './back-navigation.js';
 import {createCalendars} from './calendar.js';
-import {createAttachmentUI} from './attachment-ui.js';
+import {createAttachmentUI} from './attachment-ui.js?v=51';
 import {createDropdowns} from './dropdowns.js';
 import {ICON_OPTIONS,defaultCategoryIcon,defaultSubcategoryIcon,isCategoryIcon} from './category-icons.js';
 import {today,monthLabel,humanDate,rangeFor,inRange,sum,groupBy,trend,comparableRange,countDays,rupiah,parseRows,rowValues,validDate,sameRow} from './model.js';

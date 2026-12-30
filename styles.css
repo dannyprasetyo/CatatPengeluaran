@@ -868,3 +868,6 @@ body:has(#homeHeader[hidden]) main{padding-top:max(14px,env(safe-area-inset-top)
 .photo-menu-option:is(:hover,:focus-visible){background:var(--soft)}
 #editorAttachments{padding-top:6px;gap:6px}
 @media(max-width:340px){#editor{padding-inline:12px}.editor-main-pair{grid-template-columns:minmax(0,1fr) minmax(116px,0.85fr)}#dateCalendarTrigger .choice-value{font-size:.75rem}.editor-field .choice-trigger{padding-inline:6px}}
+
+.photo-menu-status{padding:5px 8px;overflow-wrap:anywhere;color:var(--muted)}
+.photo-menu-retry{font-size:.8rem;min-height:38px;padding:6px 10px}

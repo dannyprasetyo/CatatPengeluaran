@@ -83,7 +83,7 @@ export async function compressPhoto(file,maxDimension=1600){
 export function createAttachmentUI(getApi,toast,canEdit){
  let ready=false,selected=[],queue=[],running=false,failed=false,discarding=false,generation=0,detailTx=null,detailVersion=0,editorVersion=0,existing=0,editorTx=null,editorKnown=true,editorListVersion=0,viewerVersion=0,viewerItem=null,zoom=1;
  const photoCache=new Map();
- let editorBusy=false;
+ let editorBusy=false,checkingStatus=false,statusVersion=0,connectionMessage="Koneksi lampiran belum diperiksa.";
  const trigger=$('editorPhotoTrigger'),menu=$('editorPhotoMenu');
  const sourceButtons=['takePhoto','choosePhoto','chooseLocalPhoto'];
  function closeMenu(){if(menu.open)menu.close();trigger.setAttribute('aria-expanded','false')}
@@ -97,17 +97,25 @@ export function createAttachmentUI(getApi,toast,canEdit){
   menu.style.top=Math.max(top+8,Math.min(r.bottom+6+h<=top+height-8?r.bottom+6:r.top-h-6,top+height-h-8))+'px';
  }
  function syncPhotoControls(){
-  const blocked=editorBusy||!ready||!editorKnown||selected.some(f=>!f.blob&&!f.error)||selected.filter(f=>!f.error).length+existing>=3;
-  trigger.disabled=blocked;
+  const active=!!getApi()?.staging?.active;
+  const loading=selected.some(f=>!f.blob&&!f.error),full=selected.filter(f=>!f.error).length+existing>=3;
+  const blocked=editorBusy||!active||!ready||!editorKnown||loading||full;
+  trigger.disabled=editorBusy;
   sourceButtons.forEach(id=>$(id).disabled=blocked);
-  if(blocked)closeMenu();
+  const message=!active?'Penyimpanan cepat belum aktif. Periksa Pengaturan → Sinkronisasi Data.':!ready?(checkingStatus?'Memeriksa koneksi lampiran…':connectionMessage+' Periksa Pengaturan → Sinkronisasi Data.'):!editorKnown?'Daftar lampiran belum selesai dimuat.':loading?'Menyiapkan foto…':full?'Maksimal 3 foto per transaksi.':'';
+  $('editorPhotoMenuStatus').textContent=message;
+  $('editorPhotoMenuStatus').hidden=!message;
+  $('retryPhotoStatus').hidden=!(active&&!ready&&!checkingStatus);
+  if(editorBusy)closeMenu();else if(menu.open)positionMenu();
  }
  function setBusy(value){editorBusy=value;syncPhotoControls()}
  trigger.onclick=()=>{
   if(trigger.disabled||trigger.hidden)return;
   if(menu.open){closeMenu();return}
-  menu.showModal();trigger.setAttribute('aria-expanded','true');positionMenu()
+  menu.showModal();trigger.setAttribute('aria-expanded','true');syncPhotoControls();
+  if(!ready&&!checkingStatus&&getApi()?.staging?.active)void refreshStatus()
  };
+ $('retryPhotoStatus').onclick=()=>{if(!checkingStatus)void refreshStatus()};
  menu.addEventListener('close',()=>trigger.setAttribute('aria-expanded','false'));
  menu.addEventListener('cancel',e=>{e.preventDefault();closeMenu()});
  menu.addEventListener('click',e=>{if(e.target===menu){const r=menu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeMenu()}});
@@ -117,7 +125,7 @@ export function createAttachmentUI(getApi,toast,canEdit){
 
  const pending=()=>queue.length>0||running;
  function clearSelected(){selected=[];$('draftPhotos').replaceChildren();}
- function reset(){closeMenu();trigger.hidden=true;trigger.disabled=true;generation++;detailVersion++;editorVersion++;ready=false;clearSelected();queue=[];failed=false;detailTx=null;editorTx=null;editorListVersion++;photoCache.clear();closeViewer();$('editorAttachmentList').replaceChildren();$('detailAttachmentList').replaceChildren();$('editorSavedPhotos').hidden=true;renderNotice();$('editorAttachments').hidden=true;$('detailAttachments').hidden=true}
+ function reset(){closeMenu();trigger.hidden=true;trigger.disabled=true;statusVersion++;checkingStatus=false;connectionMessage="Koneksi lampiran belum diperiksa.";generation++;detailVersion++;editorVersion++;ready=false;clearSelected();queue=[];failed=false;detailTx=null;editorTx=null;editorListVersion++;photoCache.clear();closeViewer();$('editorAttachmentList').replaceChildren();$('detailAttachmentList').replaceChildren();$('editorSavedPhotos').hidden=true;renderNotice();$('editorAttachments').hidden=true;$('detailAttachments').hidden=true}
  function renderNotice(){
   $('attachmentNotice').hidden=!queue.length&&!running;
   $('attachmentRetryActions').hidden=!failed;
@@ -126,15 +134,18 @@ export function createAttachmentUI(getApi,toast,canEdit){
  }
  async function refreshStatus(){
   const api=getApi();if(!api)return;
+  const version=++statusVersion;checkingStatus=true;syncPhotoControls();
   const admin=api.me.role==='admin';$('connectDrive').hidden=true;$('chooseDriveFolder').hidden=true;
   try{
-   const s=await jsonRequest('/api/attachments/status');if(getApi()!==api)return;
+   const s=await jsonRequest('/api/attachments/status');if(getApi()!==api||version!==statusVersion)return;
    ready=!!s.ready;
-   $('driveConnectionStatus').textContent=ready?'Folder Lampiran CatKeu terhubung. Foto disimpan secara privat di Google Drive.':!s.staging?'Aktifkan penyimpanan cepat D1 terlebih dahulu.':!s.configured?'Konfigurasi Google Drive belum lengkap. Hubungi admin.':'Folder Drive belum terhubung.';
+   connectionMessage=ready?'Folder Lampiran CatKeu terhubung. Foto disimpan secara privat di Google Drive.':!s.staging?'Penyimpanan cepat belum aktif.':!s.configured?'Konfigurasi Google Drive belum lengkap. Hubungi admin.':'Folder Drive belum terhubung.';
+   $('driveConnectionStatus').textContent=connectionMessage;
    $('connectDrive').hidden=!(admin&&s.configured&&s.staging);
    $('connectDrive').textContent=ready?'Hubungkan ulang Drive':'Hubungkan Google Drive';
    $('chooseDriveFolder').hidden=!(admin&&s.configured&&s.authorized&&!ready);
-  }catch{if(getApi()===api){ready=false;$('driveConnectionStatus').textContent='Koneksi lampiran belum dapat diperiksa.'}}
+  }catch{if(getApi()===api&&version===statusVersion){ready=false;connectionMessage='Koneksi lampiran belum dapat diperiksa.';$('driveConnectionStatus').textContent=connectionMessage}}
+  finally{if(getApi()===api&&version===statusVersion){checkingStatus=false;syncPhotoControls()}}
  }
  function renderDraft(){
   $('draftPhotos').replaceChildren(...selected.map(f=>{
@@ -152,7 +163,7 @@ export function createAttachmentUI(getApi,toast,canEdit){
  function prepareEditor(t){
   closeMenu();clearSelected();existing=0;editorTx=t||null;editorKnown=!t?.id;const version=++editorVersion;
   const active=!!getApi()?.staging?.active;
-  trigger.hidden=!active||!ready;
+  trigger.hidden=false;
   $('editorAttachments').hidden=true;
   $('editorSavedPhotos').hidden=true;$('editorAttachmentList').replaceChildren();
   renderDraft();
