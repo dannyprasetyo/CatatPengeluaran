@@ -69,6 +69,7 @@ async function callback(req,env,origin,url){
  }catch(e){return oauthError(origin,e.status===403?'permission':e.status===401?'cancelled':'unavailable')}
 }
 async function session(req,env){
+ if(typeof env.WORKSPACE_AUTH==='function')return env.WORKSPACE_AUTH();
  const sid=getCookie(req,COOKIE);if(!/^[A-Za-z0-9_-]{43}$/.test(sid))bad(401,'Masuk dengan Google terlebih dahulu.');
  const id=await digest(sid);
  let multi=false;
@@ -271,7 +272,7 @@ async function manage(req,env){
  const d=await body(req),email=String(d?.email||'').trim().toLowerCase();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||email===owner(env).email)bad(400,'Email anggota tidak valid.');
  if(req.method==='POST'){
-  const name=String(d?.name||'').trim();if(!name||name.length>80||/[\u0000-\u001f\u007f]/.test(name)||['danny','tidak diketahui'].includes(name.toLowerCase()))bad(400,'Nama anggota tidak valid.');
+  const name=String(d?.name||'').trim();if(!name||name.length>80||/[\u0000-\u001f\u007f]/.test(name)||[owner(env).name.toLowerCase(),'tidak diketahui'].includes(name.toLowerCase()))bad(400,'Nama anggota tidak valid.');
   try{await env.DB.prepare('INSERT INTO catkeu_members (email,name,active) VALUES (?,?,1)').bind(email,name).run()}catch{bad(409,'Email atau nama sudah terdaftar.')}
  }else{
   if(typeof d.active!=='boolean')bad(400,'Status tidak valid.');
@@ -294,6 +295,7 @@ async function migrate(req,env){
 const DRIVE_FLOW='__Host-catkeu_drive_flow',DRIVE_AAD='catkeu-drive-owner-v1';
 async function driveOwner(req,env){const a=await session(req,env);if(a.user.role!=='admin')bad(403,'Hanya Danny dapat menghubungkan folder Drive.');return a}
 async function driveAccess(env,requireFolder=true){
+ if(typeof env.WORKSPACE_TOKEN==='function'){if(!folderId(env))bad(409,'Folder lampiran belum siap.');try{return await env.WORKSPACE_TOKEN()}catch{bad(409,'Izin Drive perlu dihubungkan ulang oleh admin.')}}
  if(!driveConfigured(env))bad(409,'Konfigurasi lampiran belum lengkap. Hubungi admin.');
  const record=await driveRecord(env);
  if(!record||requireFolder&&record.folder!==folderId(env))bad(409,'Folder Lampiran CatKeu belum dihubungkan.');
@@ -336,7 +338,9 @@ async function attachmentsEndpoint(req,env,url){
  const a=await session(req,env),path=url.pathname;
  try{
   if(path==='/api/attachments/status'&&req.method==='GET'){
-   const configured=driveConfigured(env),meta=a.multi?await stageMeta(env):null,record=configured?await driveRecord(env):null;
+   const meta=a.multi?await stageMeta(env):null;
+   if(typeof env.WORKSPACE_TOKEN==='function')return json({configured:!!folderId(env),authorized:true,ready:!!meta&&!!folderId(env),staging:!!meta});
+   const configured=driveConfigured(env),record=configured?await driveRecord(env):null;
    return json({configured,authorized:!!record,ready:!!meta&&!!record&&record.folder===folderId(env),staging:!!meta});
   }
   if(path==='/api/attachments/picker'&&req.method==='POST'){
@@ -356,7 +360,7 @@ async function attachmentsEndpoint(req,env,url){
   bad(404,'Rute lampiran tidak ditemukan.');
  }catch(e){if(e instanceof HttpError)throw e;bad([400,403,404,409,413,415,502].includes(e.status)?e.status:503,e.status?e.message:'Lampiran sementara tidak tersedia. Transaksi tetap aman.')}
 }
-async function dispatch(req,env){
+export async function dispatch(req,env){
  const url=new URL(req.url),path=url.pathname;
  if(!path.startsWith('/api/')&&!path.startsWith('/auth/'))return env.ASSETS.fetch(req);
  try{

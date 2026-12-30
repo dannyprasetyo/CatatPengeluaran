@@ -2,7 +2,7 @@
 const enc=new TextEncoder();
 const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const encode=x=>b64(enc.encode(JSON.stringify(x)));
-export const owner=env=>({email:env.OWNER_EMAIL.trim().toLowerCase(),name:'Danny',role:'admin',active:1});
+export const owner=env=>({email:env.OWNER_EMAIL.trim().toLowerCase(),name:env.WORKSPACE_OWNER_NAME||'Danny',role:'admin',active:1});
 const initialized=new WeakSet();
 export async function initMembers(env){
  if(initialized.has(env.DB))return;
@@ -27,6 +27,7 @@ export async function members(env){
 }
 let cached;
 export async function serviceToken(env){
+ if(typeof env.WORKSPACE_TOKEN==='function')return env.WORKSPACE_TOKEN();
  const secret=env.GOOGLE_SERVICE_ACCOUNT_JSON;
  if(!secret)throw new Error('Service account belum dikonfigurasi.');
  if(cached?.secret===secret&&cached.expires>Date.now()+60000)return cached.token;

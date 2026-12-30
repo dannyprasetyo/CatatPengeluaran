@@ -1,31 +1,34 @@
-# CatKeu Multi-Workspace — development only
+# CatKeu Multi-Workspace — separate preview
 
-Status: phase 1, workspace registry and access-control prototype. **Not a deployable multi-workspace application.** The existing production Worker does not import the module. No deployment config, main branch, live D1 schema, Google credentials, spreadsheet, member account or folder is modified.
+## Current status
 
-## Invariants
+Implemented an isolated preview Worker for self-service workspace creation, using the existing CatKeu ledger UI. The production deployment and existing Danny/Sissy ledger are **not migrated**. The preview is not an upgrade to the production URL; it creates independent Google files and stores data independently. Local automated tests use simulated Google APIs and SQLite, not real Google or Cloudflare accounts. Real account tests and separate deployment are required before inviting real users.
 
-- Existing Danny/Sissy access and the configured legacy spreadsheet/folder remain exactly as they are, including all queued D1 changes.
-- A verified Google identity uses the stable OAuth subject (not a user-supplied email or name). A server-side check against the existing allowlist routes legacy members to the existing workspace first.
-- New accounts can reserve independent workspaces only after explicit consent. A pending workspace cannot access a ledger; the eventual provisioning endpoint must authenticate before any resource creation.
-- The isolated registry uses a separate binding; resource IDs must be verified as belonging to the new owner, not accepted from arbitrary client input. No resource IDs or access tokens should be exposed to other users.
-- Each workspace will have separate storage and an isolated write coordinator. Do not share the existing D1 rows or the existing service-account token with new workspaces. The binding identity check in the prototype is not a substitute for verifying actual Cloudflare database IDs during setup.
+## Isolation
 
-## Before a preview is deployed
+- Authentication verifies Google subject and verified email using OAuth state and PKCE. A viewer does not choose storage via a request parameter. Each workspace has its own SQLite-backed Durable Object, staging, categories, subcategories, membership, and attachment metadata.
+- The preview requires explicit consent to create Google files through the narrow `drive.file` scope. Each owner has one personal workspace; an account may also join other workspaces by invitation. Each new workspace provisions a Google spreadsheet and photo folder owned by that account, not Danny's Drive. No existing spreadsheet is selected or overwritten. Provisioning records resource IDs and unresolved creation attempts to avoid duplicates (an ambiguous failed creation without a discoverable file requires operator review).
+- Tokens are encrypted using AES-GCM with an independent secret and workspace-specific authenticated data. All Google API access uses the selected workspace owner's token; no production service account or spreadsheet is inherited. Revoked members are blocked at the tenant, not just the invitation directory.
+- Staging synchronizes through a per-workspace hourly alarm. Pending or conflicting rows are retained. The workspace chooser requires a new page context; stale tabs are rejected with HTTP 409 instead of writing into the newly selected workspace.
+- The preview refuses production DB, writer, spreadsheet, service account and attachment-folder bindings. Verify the *actual database ID* independently in deployment. The preview build omits service worker registration to avoid caching the workspace-specific HTML shell; offline install behavior is not part of this preview.
 
-1. Create a **separate preview Worker and new D1 registry database**, with separate URL/bindings/secrets. Keep production name, database, Durable Object, secrets, and cron untouched. Do not deploy this branch with the production wrangler configuration.
-2. Implement and test Google OAuth identity/session routing with PKCE, state, account selection and per-workspace authorization. Keep legacy session fallback confined to the legacy Worker. Use a separate test OAuth client (or carefully add a preview callback without removing production callback), and an authorized test account outside Danny/Sissy. Do not use production secrets or spreadsheet as fixtures.
-3. After explicit user confirmation of a new personal workspace, create a new Google Spreadsheet and folder under their own Google account via least-privilege Google Drive/Sheets authorization, verify ownership and required CatKeu schema. Store provisioning progress so retries do not create duplicate resources. Store encrypted refresh tokens per workspace, never in the browser or Git.
-4. Implement isolated ledger, categories, subcategories, users and attachment metadata for each tenant; use a per-workspace SQLite-backed Durable Object with serialized transaction writes and bounded retries/alarms, or another separately tested storage design. All API operations must resolve the workspace from authenticated server membership before choosing storage; nothing may default to the Danny spreadsheet.
-5. Reuse current UI, with onboarding and workspace chooser. Preserve data privacy for export/import, search, charts, attachments, sync and category renames. Add owner-managed invitations; a member in one workspace has no automatic access to another.
-6. Test against two independent test accounts and two disposable Sheets/folders. Verify attempts at cross-workspace reads/writes, photo/download, import/export, forged cookie/IDs, revocation and concurrent setup; test Google token refresh, lost acknowledgement, offline sync, retry and rollback; run full existing CatKeu regression suite. Test Google OAuth availability/consent for intended external users.
-7. Only after reviewing preview and obtaining go-ahead, take backup of production Sheet and D1, ensure pending synchronization/conflicts are clear, then plan rollout on same URL. Existing users must continue to resolve to the unchanged legacy storage. A failed new workspace must not prevent existing workspace operation.
+## Deploy to an independent test environment only
 
-## Run phase 1 tests (no network)
+1. In Cloudflare create a NEW Worker named `catkeu-workspace-preview`, connected to this repository's `multi-workspace-dev` branch. Do not edit or deploy the existing `catat-pengeluaran` Worker. Build command: `node cloudflare/workspaces/build-preview.mjs`; deploy command: `npx wrangler@4 deploy --config wrangler.workspace-preview.jsonc`. When provisioning bindings, verify the new D1 database `catkeu-workspace-preview-registry` is distinct and the Durable Object namespace is new. No existing production secret or database is allowed.
+2. Create a separate Google Cloud OAuth web client for this preview (Google Drive API and Google Sheets API enabled). Authorized JavaScript origin: `https://catkeu-workspace-preview.setyo-danny95.workers.dev`; redirect URI: `https://catkeu-workspace-preview.setyo-danny95.workers.dev/auth/callback`. If the actual workers.dev URL differs, update APP_ORIGIN and the OAuth configuration together. Add test Google accounts to the OAuth consent audience if in Testing mode. OAuth requests `openid email profile`, then `https://www.googleapis.com/auth/drive.file` when creating the owner's files.
+3. In the NEW Worker only, configure encrypted secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `WORKSPACE_ENCRYPTION_KEY` (32 random bytes encoded as base64, e.g. `openssl rand -base64 32`). Never copy production credentials or send secrets in chat/Git. Keep the encryption key securely backed up; changing it without a migration makes existing stored credentials unreadable.
+4. Deploy and open `/workspace`. Test with two disposable Google accounts and verify independent file ownership and distinct IDs, new transactions, photo upload/download, categories, sharing and revocation, both workspace switching and stale tab errors, hourly synchronization and token refresh. Confirm old production app still works with existing accounts and has the same deployment/bindings. If preview OAuth is in Testing, permission refresh may expire; verify publishing/consent requirements before wider rollout.
+5. Only after live testing and approval, plan a separate rollout if the existing URL should also support new workspaces. Keep existing Danny/Sissy data and their current app working; no automatic migration or merge is included here.
+
+## Local tests (no network)
 
 ```sh
-node cloudflare/workspaces/test-registry.mjs
 npm test
-node cloudflare/test-members.mjs
+node cloudflare/build.mjs
+for f in cloudflare/test-*.mjs; do node "$f" || exit 1; done
+node cloudflare/workspaces/test-registry.mjs
+node cloudflare/workspaces/test-preview.mjs
+node cloudflare/workspaces/build-preview.mjs
 ```
 
-The registry prototype includes owner-idempotent reservation, pending/ready gate, duplicate resource guards, verified-identity membership checks, revocation and failure on legacy resources. It does not create Google resources or expose any new API yet. This intentionally prevents untested changes from going live.
+The preview test uses independent mocked accounts and files, local SQLite, OAuth code exchange, limited consent, lost creation acknowledgment recovery, private photo access, cross-workspace denial, stale tab guards, invite/revoke, refresh, CSRF and production-binding guard. It does not verify Google Cloud settings, real Cloudflare runtime behavior or Google consent with live test users.
