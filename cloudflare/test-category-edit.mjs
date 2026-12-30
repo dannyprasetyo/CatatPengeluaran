@@ -30,7 +30,7 @@ $('category').value='Kantor Baru';ctx.setSubcategoryOptions();
 assert.deepEqual($('subcategory').children.map(n=>n.value),['','Peralatan']);assert.equal($('subcategoryField').hidden,false);
 $('category').value='Parkir';ctx.setSubcategoryOptions('Sejarah lama');
 assert.deepEqual($('subcategory').children.map(n=>n.value),['','Mobil','Sejarah lama']);assert.equal($('subcategory').value,'Sejarah lama');
-$('category').value='Tidak ada';ctx.setSubcategoryOptions();assert.equal($('subcategoryField').hidden,true);assert.equal($('subcategory').value,'');
+$('category').value='Tidak ada';ctx.setSubcategoryOptions();assert.equal($('subcategoryField').hidden,false);assert.equal($('subcategory').value,'');assert.deepEqual($('subcategory').children.map(n=>n.value),['']);
 ctx.updateCats();const parentRow=$('categoryList').children[0];assert.equal(parentRow.children[1].textContent,'1 subkategori');parentRow.children[1].onclick();
 assert.equal($('categoryList').children[0].children[2].children[0].children[0].children[1].textContent,'Peralatan');
 console.log('PASS: optional dropdowns, parent scoping, historical subcategory preservation, expandable reference management.');

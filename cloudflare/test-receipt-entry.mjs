@@ -4,7 +4,14 @@ import {createReceiptScanner} from '../dist/receipt-scanner.js';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
 const editor=html.slice(html.indexOf('<dialog id="editor"'),html.indexOf('</dialog>',html.indexOf('<dialog id="editor"')));
-assert.ok(editor.indexOf('id="detail"')<editor.indexOf('id="account"'));
+assert.ok(editor.indexOf('id="account"')<editor.indexOf('id="detail"'));
+assert.match(editor,/class="editor-pair editor-main-pair"/);
+assert.match(editor,/class="editor-pair editor-optional-pair"/);
+assert.equal((editor.match(/class="required-mark"/g)||[]).length,4);
+assert.doesNotMatch(editor,/\(opsional\)|\(wajib\)/);
+assert.ok(editor.indexOf('id="amountKeypadTrigger"')<editor.indexOf('id="editorPhotoTrigger"'));
+assert.doesNotMatch(editor,/id="takePhoto"|id="choosePhoto"|id="chooseLocalPhoto"/);
+assert.match(html,/<dialog id="editorPhotoMenu"[^>]*>[\s\S]*id="takePhoto"[\s\S]*id="choosePhoto"[\s\S]*id="chooseLocalPhoto"/);
 assert.doesNotMatch(editor,/id="quickCats"|class="chips"/);
 assert.doesNotMatch(app,/quickCats/);
 assert.match(editor,/<select id="category" required>/);
@@ -26,7 +33,7 @@ node('editor').open=true;node('detail').value='Draft sebelumnya';
 node('scanEntry').onclick();assert.equal(scanner.open(),true);assert.equal(node('editor').open,true);
 scanner.close();assert.equal(scanner.open(),false);assert.equal(node('editor').open,true);assert.equal(node('detail').value,'Draft sebelumnya');
 allowed=false;node('scanEntry').onclick();assert.equal(scanner.open(),false);
-console.log('PASS: manual first, scan beside close, account after description, scan preserves manual draft on cancellation, edit scan guard.');
+console.log('PASS: manual first, scan beside close, account before description, scan preserves manual draft on cancellation, edit scan guard.');
 
 // Camera can be opened without an Android file-picker token. Stop every track
 // when the scanner is cancelled, permission is denied, or a late request resolves.

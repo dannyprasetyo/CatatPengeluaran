@@ -37,6 +37,27 @@ const {createAttachmentUI}=await import('./attachment-ui.js');
 const api={me:{role:'admin'},staging:{active:true}};
 const ui=createAttachmentUI(()=>api,(message,error)=>messages.push({message,error}),()=>true);
 await ui.refreshStatus();ui.prepareEditor(null);
+assert.equal(el('editorAttachments').hidden,true);assert.equal(el('editorPhotoTrigger').hidden,false);
+globalThis.window={innerWidth:393,innerHeight:852};
+el('editorPhotoTrigger').getBoundingClientRect=()=>({left:330,right:370,top:290,bottom:332});
+el('editorPhotoMenu').scrollHeight=164;
+el('editorPhotoTrigger').onclick();
+assert.equal(el('editorPhotoMenu').open,true);
+assert.equal(el('editorPhotoTrigger')['aria-expanded'],'true');
+assert.equal(el('editorPhotoMenu').style.left,'146px');
+assert.equal(el('editorPhotoMenu').style.top,'338px');
+let picker='';
+for(const [button,input] of [['takePhoto','cameraPhoto'],['choosePhoto','galleryPhoto'],['chooseLocalPhoto','localPhoto']]){
+ el(input).click=()=>picker=input;
+ if(!el('editorPhotoMenu').open)el('editorPhotoTrigger').onclick();
+ el(button).onclick();assert.equal(picker,input);assert.equal(el('editorPhotoMenu').open,false);
+}
+el('editorPhotoTrigger').onclick();el('editorPhotoMenu').events.cancel({preventDefault(){}});
+assert.equal(el('editorPhotoMenu').open,false);
+ui.setBusy(true);assert.equal(el('editorPhotoTrigger').disabled,true);ui.setBusy(false);
+assert.equal(el('editorPhotoTrigger').disabled,false);
+console.log('PASS: photo menu aligned to trigger, all 3 file pickers, no empty preview, cancel and busy guard.');
+
 const src=sharp({create:{width:2400,height:1200,channels:4,background:'#01ceaf80'}});
 const sample=await src.clone().png().toBuffer(),jpg=await src.clone().jpeg().toBuffer(),webp=await src.clone().webp().toBuffer();
 async function select(buffer,type,id='galleryPhoto',unreadable=false){

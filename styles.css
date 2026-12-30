@@ -837,3 +837,34 @@ body:has(#homeHeader[hidden]) main{padding-top:max(14px,env(safe-area-inset-top)
 
 /* Export PDF: compact filters and report summary, consistent with selected theme. */
 .export-filters{display:grid;gap:12px}.export-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.export-grid:has(>label[hidden]):not([hidden]){grid-template-columns:minmax(0,1fr)}.export-grid:empty,.export-grid:has(>label[hidden]+label[hidden]){display:none}.export-grid[hidden],.export-grid>[hidden]{display:none}.export-preview{display:grid;gap:5px}.export-preview h2,.export-preview p{margin:0}.export-preview #exportPreviewTotal{font-size:1.65rem;font-variant-numeric:tabular-nums;color:var(--accent)}.export-preview .stage-row{padding:8px 0;gap:8px;align-items:center}.export-preview .stage-row span{overflow-wrap:anywhere;min-width:0}.export-preview .stage-row strong{flex-shrink:0;font-variant-numeric:tabular-nums}.export-download{width:100%;margin-top:8px}.export-download:disabled{opacity:.48}#exportWarning{color:var(--feedback-error)}
+
+/* Compact transaction editor: aligned fields, inline required markers and one photo action. */
+#transactionForm{gap:8px}
+#transactionForm .editor-label{display:block;font-size:.85rem;line-height:1.35;min-width:0}
+#transactionForm .required-mark{display:inline;color:#d42f4b;font-weight:800;margin-left:2px;white-space:nowrap}
+:root[data-theme="dark"] #transactionForm .required-mark{color:#ff7785}
+.editor-pair{display:grid;gap:8px;align-items:stretch;min-width:0}
+.editor-main-pair{grid-template-columns:minmax(0,1.5fr) minmax(126px,1fr)}
+.editor-optional-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.editor-field{display:grid;grid-template-rows:auto 1fr;gap:6px;min-width:0}
+.editor-field .choice-trigger,.editor-field .choice-account-wrap,.editor-field select,.editor-field input{min-width:0;min-height:46px;font-size:.85rem}
+.editor-field .choice-trigger{gap:5px;padding:9px 8px}
+.editor-field .choice-chevron{flex-basis:8px;width:8px;height:8px;margin-right:2px}
+.editor-field .choice-value{line-height:1.25;overflow-wrap:anywhere}
+#dateCalendarTrigger .choice-value{white-space:nowrap;overflow-wrap:normal;font-size:.79rem}
+#dateCalendarTrigger .calendar-trigger-icon{width:14px;height:14px}
+#dateCalendarTrigger .calendar-trigger-icon:after{left:2px;width:7px}
+.editor-field .choice-account-wrap{gap:3px}
+.editor-field .choice-account-wrap input{padding:8px 7px}
+.editor-field .choice-account-trigger{width:32px;flex-basis:32px;min-height:46px}
+#transactionForm .money-input{gap:6px;padding:6px 8px}
+#transactionForm .money-input input{flex:1;font-size:clamp(1.15rem,5vw,1.7rem);padding:5px 0}
+#transactionForm .money-input .amount-keypad-trigger{width:40px;height:42px}
+.editor-photo-trigger[aria-expanded="true"]{background:var(--soft);border-color:var(--accent)}
+#editorPhotoMenu{padding:6px;gap:3px;overflow:auto;max-width:calc(100% - 16px)}
+#editorPhotoMenu::backdrop{backdrop-filter:none;background:transparent}
+.photo-menu-option{display:flex;align-items:center;gap:10px;min-height:48px;padding:9px 12px;text-align:left;border-radius:10px;background:transparent;color:var(--text);font-size:.88rem;font-weight:650}
+.photo-menu-option svg{flex-shrink:0;color:var(--accent)}
+.photo-menu-option:is(:hover,:focus-visible){background:var(--soft)}
+#editorAttachments{padding-top:6px;gap:6px}
+@media(max-width:340px){#editor{padding-inline:12px}.editor-main-pair{grid-template-columns:minmax(0,1fr) minmax(116px,0.85fr)}#dateCalendarTrigger .choice-value{font-size:.75rem}.editor-field .choice-trigger{padding-inline:6px}}

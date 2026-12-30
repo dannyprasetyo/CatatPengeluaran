@@ -83,9 +83,41 @@ export async function compressPhoto(file,maxDimension=1600){
 export function createAttachmentUI(getApi,toast,canEdit){
  let ready=false,selected=[],queue=[],running=false,failed=false,discarding=false,generation=0,detailTx=null,detailVersion=0,editorVersion=0,existing=0,editorTx=null,editorKnown=true,editorListVersion=0,viewerVersion=0,viewerItem=null,zoom=1;
  const photoCache=new Map();
+ let editorBusy=false;
+ const trigger=$('editorPhotoTrigger'),menu=$('editorPhotoMenu');
+ const sourceButtons=['takePhoto','choosePhoto','chooseLocalPhoto'];
+ function closeMenu(){if(menu.open)menu.close();trigger.setAttribute('aria-expanded','false')}
+ function positionMenu(){
+  if(!menu.open)return;
+  const r=trigger.getBoundingClientRect(),v=window.visualViewport;
+  const left=v?.offsetLeft||0,top=v?.offsetTop||0,width=v?.width||window.innerWidth,height=v?.height||window.innerHeight;
+  const w=Math.min(224,width-16),h=Math.min(menu.scrollHeight,height-16);
+  menu.style.width=w+'px';menu.style.maxHeight=Math.max(1,height-16)+'px';
+  menu.style.left=Math.max(left+8,Math.min(r.right-w,left+width-w-8))+'px';
+  menu.style.top=Math.max(top+8,Math.min(r.bottom+6+h<=top+height-8?r.bottom+6:r.top-h-6,top+height-h-8))+'px';
+ }
+ function syncPhotoControls(){
+  const blocked=editorBusy||!ready||!editorKnown||selected.some(f=>!f.blob&&!f.error)||selected.filter(f=>!f.error).length+existing>=3;
+  trigger.disabled=blocked;
+  sourceButtons.forEach(id=>$(id).disabled=blocked);
+  if(blocked)closeMenu();
+ }
+ function setBusy(value){editorBusy=value;syncPhotoControls()}
+ trigger.onclick=()=>{
+  if(trigger.disabled||trigger.hidden)return;
+  if(menu.open){closeMenu();return}
+  menu.showModal();trigger.setAttribute('aria-expanded','true');positionMenu()
+ };
+ menu.addEventListener('close',()=>trigger.setAttribute('aria-expanded','false'));
+ menu.addEventListener('cancel',e=>{e.preventDefault();closeMenu()});
+ menu.addEventListener('click',e=>{if(e.target===menu){const r=menu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeMenu()}});
+ globalThis.window?.addEventListener('resize',positionMenu);
+ globalThis.window?.visualViewport?.addEventListener('resize',positionMenu);
+ globalThis.window?.visualViewport?.addEventListener('scroll',positionMenu);
+
  const pending=()=>queue.length>0||running;
  function clearSelected(){selected=[];$('draftPhotos').replaceChildren();}
- function reset(){generation++;detailVersion++;editorVersion++;ready=false;clearSelected();queue=[];failed=false;detailTx=null;editorTx=null;editorListVersion++;photoCache.clear();closeViewer();$('editorAttachmentList').replaceChildren();$('detailAttachmentList').replaceChildren();$('editorSavedPhotos').hidden=true;renderNotice();$('editorAttachments').hidden=true;$('detailAttachments').hidden=true}
+ function reset(){closeMenu();trigger.hidden=true;trigger.disabled=true;generation++;detailVersion++;editorVersion++;ready=false;clearSelected();queue=[];failed=false;detailTx=null;editorTx=null;editorListVersion++;photoCache.clear();closeViewer();$('editorAttachmentList').replaceChildren();$('detailAttachmentList').replaceChildren();$('editorSavedPhotos').hidden=true;renderNotice();$('editorAttachments').hidden=true;$('detailAttachments').hidden=true}
  function renderNotice(){
   $('attachmentNotice').hidden=!queue.length&&!running;
   $('attachmentRetryActions').hidden=!failed;
@@ -114,16 +146,17 @@ export function createAttachmentUI(getApi,toast,canEdit){
   const problem=selected.find(f=>f.error),loading=selected.some(f=>!f.blob&&!f.error);
   $('editorPhotoStatus').textContent=problem?problem.error+' Pilih ulang untuk mengganti foto yang gagal.':loading?'Menyiapkan pratinjau foto…':(existing?existing+' foto sudah tersimpan. ':'')+(selected.length?selected.length+' foto siap diunggah. ':'')+'Maksimal 3 foto. Foto diunggah setelah transaksi tersimpan.';
   $('editorPhotoStatus').classList.toggle('photo-error',!!problem);
-  const blocked=!ready||!editorKnown||loading||selected.filter(f=>!f.error).length+existing>=3;
-  $('takePhoto').disabled=$('choosePhoto').disabled=$('chooseLocalPhoto').disabled=blocked;
+  $('editorAttachments').hidden=!selected.length&&$('editorSavedPhotos').hidden;
+  syncPhotoControls();
  }
  function prepareEditor(t){
-  clearSelected();existing=0;editorTx=t||null;editorKnown=!t?.id;const version=++editorVersion;
-  $('editorAttachments').hidden=!getApi()?.staging?.active||(!ready&&!t?.id);
+  closeMenu();clearSelected();existing=0;editorTx=t||null;editorKnown=!t?.id;const version=++editorVersion;
+  const active=!!getApi()?.staging?.active;
+  trigger.hidden=!active||!ready;
+  $('editorAttachments').hidden=true;
   $('editorSavedPhotos').hidden=true;$('editorAttachmentList').replaceChildren();
-  if($('editorAttachments').hidden)return;
   renderDraft();
-  if(t?.id)void showEditorPhotos(t,version)
+  if(active&&t?.id)void showEditorPhotos(t,version)
  }
  async function chooseFiles(files){
   if(!ready||!editorKnown||!files.length)return;
@@ -152,10 +185,11 @@ export function createAttachmentUI(getApi,toast,canEdit){
   }
   renderDraft();await Promise.allSettled(jobs)
  }
- $('takePhoto').onclick=()=>$('cameraPhoto').click();$('choosePhoto').onclick=()=>$('galleryPhoto').click();
+ function pick(source,input){if($(source).disabled)return;closeMenu();$(input).click()}
+ $('takePhoto').onclick=()=>pick('takePhoto','cameraPhoto');$('choosePhoto').onclick=()=>pick('choosePhoto','galleryPhoto');
  // Unfiltered chooser intentionally opens the OS document picker on Android,
  // rather than the image-only Photo Picker. Raster validation still runs locally.
- $('chooseLocalPhoto').onclick=()=>$('localPhoto').click();
+ $('chooseLocalPhoto').onclick=()=>pick('chooseLocalPhoto','localPhoto');
  for(const id of ['cameraPhoto','galleryPhoto','localPhoto'])$(id).onchange=async()=>{
   const input=$(id);
   // Never clear the input until all selected files have been copied/decoded.
@@ -293,7 +327,7 @@ export function createAttachmentUI(getApi,toast,canEdit){
  }
  async function showEditorPhotos(t,version=editorVersion){
   const revision=++editorListVersion,container=$('editorAttachmentList'),local=localRows(t.id);
-  $('editorSavedPhotos').hidden=false;
+  $('editorSavedPhotos').hidden=false;$('editorAttachments').hidden=false;
   if(local.length)renderRows(container,t,local,'editor');else container.replaceChildren(node('p','micro','Memuat foto tersimpan…'));
   try{
    const data=await jsonRequest(endpoint(t.id));if(version!==editorVersion||revision!==editorListVersion)return;
@@ -317,6 +351,6 @@ export function createAttachmentUI(getApi,toast,canEdit){
   if(editorTx?.id===tx&&$('editor').open)void showEditorPhotos(editorTx)
  }
  $('transactionDetail').addEventListener('close',()=>{detailTx=null;detailVersion++;if(viewerItem?.scope==='detail')closeViewer()});
- $('editor').addEventListener('close',()=>{if(viewerItem?.scope==='editor')closeViewer()});
- return {refreshStatus,reset,prepareEditor,canSubmit,capture,enqueue,showDetail,pending,isReady:()=>ready}
+ $('editor').addEventListener('close',()=>{closeMenu();if(viewerItem?.scope==='editor')closeViewer()});
+ return {refreshStatus,reset,prepareEditor,canSubmit,capture,enqueue,showDetail,pending,setBusy,closeMenu,isReady:()=>ready}
 }

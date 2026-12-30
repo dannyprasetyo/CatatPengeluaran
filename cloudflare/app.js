@@ -20,7 +20,7 @@ const scopeItems=(scope=userScope)=>items.filter(t=>scope===''||t.createdBy===(s
 const canEdit=t=>!api?.multiuser||api.me.role==='admin'||t.createdBy===api.me.name;
 let activeCategory=null, activeTrend=null, categoryRange=null, categoryShown=40, activeDetail=null, homeScroll=0,trendOverviewRange=null,trendOverviewScope='',trendOverviewScroll=0,drillReturnPage='dashboard',drillScope='';
 function toast(msg,error=false,pending=false){clearTimeout(timer);const box=$('toast');box.textContent=msg;box.className=error?'error':pending?'pending':'';box.hidden=false;if($('editor').open){$('formFeedback').textContent=msg;$('formFeedback').hidden=false;$('formFeedback').style.color=error?'var(--feedback-error)':'var(--feedback-success)'}if(!pending)timer=setTimeout(()=>box.hidden=true,6500)}
-function busy(value,label='Memuat…',overlay=true){working=value;$('busy').hidden=!value||!overlay;set('busyText',label);if($('editor').open&&value){$('formFeedback').textContent=label;$('formFeedback').hidden=false;$('formFeedback').style.color='var(--accent)'}['sync','syncHistory','syncInsights','save','delete','add','disconnect','closeEditor','scanEntry','amountKeypadTrigger','connectGoogle','retryConnection','addCategory','newCategory','toggleCategoryIcons','cancelCategoryEdit'].forEach(id=>$(id).disabled=value);$('transactionForm').querySelectorAll('input,select,textarea').forEach(n=>n.disabled=value);set('save',value&&$('editor').open&&!overlay?'Menyimpan…':'Simpan transaksi');dropdowns.sync();calendars.sync();if(page==='settingsExport')exportUI.refresh()}
+function busy(value,label='Memuat…',overlay=true){working=value;$('busy').hidden=!value||!overlay;set('busyText',label);if($('editor').open&&value){$('formFeedback').textContent=label;$('formFeedback').hidden=false;$('formFeedback').style.color='var(--accent)'}['sync','syncHistory','syncInsights','save','delete','add','disconnect','closeEditor','scanEntry','amountKeypadTrigger','connectGoogle','retryConnection','addCategory','newCategory','toggleCategoryIcons','cancelCategoryEdit'].forEach(id=>$(id).disabled=value);$('transactionForm').querySelectorAll('input,select,textarea').forEach(n=>n.disabled=value);set('save',value&&$('editor').open&&!overlay?'Menyimpan…':'Simpan transaksi');attachments.setBusy(value);dropdowns.sync();calendars.sync();if(page==='settingsExport')exportUI.refresh()}
 function connected(v){$('connection').hidden=v;$('workspace').hidden=!v;$('nav').hidden=!v;$('add').hidden=!v;$('sync').hidden=!v;$('homeHeader').hidden=!v||page!=='dashboard'}
 connected(false);
 function fail(err){if(err.status===401){clearWorkspace();toast('Sesi Google telah berakhir. Masuk kembali.',true)}else toast(err.message||'Terjadi kesalahan.',true)}
@@ -159,12 +159,12 @@ function subcategoryIcon(category,name){
 function subcategoryLabel(category,name){return subcategoryIcon(category,name)+'  '+name}
 function subcategoryBadge(category,name){const badge=el('span','category-badge subcategory-badge',subcategoryIcon(category,name));badge.setAttribute('aria-hidden','true');return badge}
 function setSubcategoryOptions(selected=''){
- const category=$('category').value,names=subcategoryNames(category),legacy=selected&&!names.includes(selected);
+ const category=$('category').value,names=api?.staging?.active?subcategoryNames(category):[],legacy=selected&&!names.includes(selected);
  const sel=$('subcategory');
  sel.replaceChildren(new Option('Tanpa subkategori',''),...names.map(name=>new Option(subcategoryLabel(category,name),name)));
  if(legacy)sel.append(new Option(subcategoryLabel(category,selected)+' (subkategori lama)',selected));
  sel.value=selected||'';
- $('subcategoryField').hidden=!api?.staging?.active||(!names.length&&!legacy);
+ $('subcategoryField').hidden=false;
  dropdowns.sync();
 }
 function setCategoryOptions(selected=''){
@@ -768,6 +768,7 @@ function backOne(){
  if($('photoViewer').open){$('closePhotoViewer').click();return}
  if($('calendarDialog')?.open){calendars.close();return}
  if($('choiceSheet')?.open){dropdowns.close();return}
+ if($('editorPhotoMenu').open){attachments.closeMenu();return}
  if($('amountKeypadDialog').open){amountKeypad.dismiss();return}
  if($('receiptDialog').open){receiptScanner.close();return}
  if($('editor').open){if(!working)$('editor').close();return}
