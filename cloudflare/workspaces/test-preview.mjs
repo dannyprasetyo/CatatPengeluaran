@@ -70,11 +70,13 @@ const selectedTabs=new Map();
 const call=(path,{method='GET',cookie='',body,headers={}}={})=>gateway.fetch(new Request(origin+path,{method,headers:{cookie,origin,'x-catkeu-workspace':selectedTabs.get(cookie)||'',...(body instanceof URLSearchParams?{'content-type':'application/x-www-form-urlencoded'}:body instanceof Uint8Array?{'content-type':'image/jpeg'}:body?{'content-type':'application/json'}:{}),...headers},...(body?{body:body instanceof URLSearchParams||body instanceof Uint8Array?body:JSON.stringify(body)}:{})}),env);
 function cookies(r){return r.headers.getSetCookie().map(x=>x.split(';')[0])}
 async function login(account){const r=await call('/auth/login');const oauth=new URL(r.headers.get('location'));assert.equal(oauth.searchParams.get('scope'),'openid email profile');assert.equal(oauth.searchParams.get('code_challenge_method'),'S256');const f=cookies(r)[0];const cb=await call('/auth/callback?code='+account+'&state='+oauth.searchParams.get('state'),{cookie:f});assert.equal(cb.headers.get('location'),'/workspace');return cookies(cb).find(x=>x.startsWith('__Host-catkeu_workspace_session='))}
-async function beginSetup(cookie,name){const r=await call('/workspace/create',{cookie,method:'POST',body:new URLSearchParams({name})});assert.equal(r.status,303);return r}
+async function beginSetup(cookie,name){const r=await call('/workspace/create',{cookie,method:'POST',body:new URLSearchParams({name})});assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/workspace');const page=await call('/workspace',{cookie});assert.ok((await page.text()).includes('href="/auth/workspace/setup"'));assert.ok(page.headers.get('content-security-policy').includes("form-action 'self'"));return call('/auth/workspace/setup',{cookie})}
 async function setupCallback(r,cookie,account){const u=new URL(r.headers.get('location'));assert.ok(u.searchParams.get('scope').includes('drive.file'));return call('/auth/callback?code='+account+'&state='+u.searchParams.get('state'),{cookie:cookie+'; '+cookies(r)[0]})}
 const a=await login('alice'),b=await login('bob');
 assert.equal((await call('/api/transactions',{cookie:a})).status,401);
 assert.equal(files.size,0);
+assert.equal((await call('/auth/workspace/setup',{cookie:a})).status,404);
+assert.equal((await call('/auth/workspace/setup')).status,401);
 // A no-referrer policy on an HTML form can cause Chromium to send Origin: null.
 // Preserve the same-origin form Origin and reject all foreign/null origins.
 assert.equal((await call('/workspace',{cookie:a})).headers.get('referrer-policy'),'same-origin');
@@ -89,7 +91,7 @@ assert.equal(files.size,0);
 const first=await beginSetup(a,'Alice Private');loseCreate=true;
 assert.equal((await setupCallback(first,a,'alice')).headers.get('location'),'/workspace?error=provision');
 assert.equal(files.size,1);
-const retry=await call('/workspace/authorize',{method:'POST',cookie:a});
+const retry=await call('/auth/workspace/setup',{cookie:a});
 assert.equal((await setupCallback(retry,a,'alice')).headers.get('location'),'/');
 assert.equal(files.size,2);
 assert.equal((await setupCallback(await beginSetup(b,'Bob Private'),b,'bob')).headers.get('location'),'/');

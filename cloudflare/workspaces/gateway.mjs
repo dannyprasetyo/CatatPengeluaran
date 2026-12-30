@@ -90,7 +90,7 @@ async function workspacePage(req,env,db,url){
  for(const id of candidates){const w=await canSelect(env,db,id,s);if(w)available.push(w)}
  const choices=available.map(w=>'<form method="post" action="/workspace/select"><input type="hidden" name="id" value="'+escape(w.id)+'"><button class="secondary" type="submit">'+escape(w.name)+' · '+(w.role==='admin'?'Pemilik':'Anggota')+'</button></form>').join('');
  const message=errorMessages[url.searchParams.get('error')];
- return page('<h1>Workspace</h1><p>'+escape(s.name)+' · '+escape(s.email)+'</p>'+(message?'<p role="alert">'+escape(message)+'</p>':'')+choices+(own?'<form method="post" action="/workspace/authorize"><button class="primary" type="submit">'+(own.state==='pending'?'Lanjutkan pembuatan workspace':'Hubungkan ulang Drive pribadi')+'</button></form>':'<form method="post" action="/workspace/create"><label>Nama workspace<input name="name" maxlength="80" required placeholder="Keuangan pribadi"></label><p class="micro">CatKeu akan meminta izin untuk membuat satu spreadsheet serta folder foto di Drive akun ini.</p><button class="primary" type="submit">Buat workspace baru</button></form>')+'<form method="post" action="/workspace/logout"><button class="danger-outline" type="submit">Keluar</button></form>');
+ return page('<h1>Workspace</h1><p>'+escape(s.name)+' · '+escape(s.email)+'</p>'+(message?'<p role="alert">'+escape(message)+'</p>':'')+choices+(own?'<a class="primary" href="/auth/workspace/setup">'+(own.state==='pending'?'Lanjutkan pembuatan workspace':'Hubungkan ulang Drive pribadi')+'</a>':'<form method="post" action="/workspace/create"><label>Nama workspace<input name="name" maxlength="80" required placeholder="Keuangan pribadi"></label><p class="micro">CatKeu akan meminta izin untuk membuat satu spreadsheet serta folder foto di Drive akun ini.</p><button class="primary" type="submit">Buat workspace baru</button></form>')+'<form method="post" action="/workspace/logout"><button class="danger-outline" type="submit">Keluar</button></form>');
 }
 async function gateway(req,env){
  const url=new URL(req.url),path=url.pathname;
@@ -110,16 +110,25 @@ async function gateway(req,env){
    if(path==='/workspace/create'){
     const form=await req.formData();
     const w=await reserveWorkspace(env,identity(s),form.get('name'),{isLegacyMember:async()=>false}); // preview is an independent ledger; never touches legacy allowlist.
-    return oauth(env,'setup',s,w.id);
+    // A same-origin POST redirects to a rendered page, not directly to Google.
+    // Chromium may block a cross-origin redirect under form-action 'self'.
+    return redirect('/workspace');
    }
    if(path==='/workspace/authorize'){
-    const w=await ownerWorkspace(db,s);if(!w)throw failure(404,'Workspace pribadi belum dibuat.');return oauth(env,'setup',s,w.id);
+    const w=await ownerWorkspace(db,s);if(!w)throw failure(404,'Workspace pribadi belum dibuat.');return redirect('/workspace');
    }
    if(path==='/workspace/select'){
     const form=await req.formData(),id=String(form.get('id')||'');
     if(!await canSelect(env,db,id,s))return redirect('/workspace?error=denied');await select(db,s,id);return redirect('/');
    }
    throw failure(404,'Rute tidak ditemukan.');
+  }
+  if(path==='/auth/workspace/setup'&&req.method==='GET'){
+   const s=await auth(req,db),w=await ownerWorkspace(db,s);
+   if(!w)throw failure(404,'Workspace pribadi belum dibuat.');
+   // Only authenticating the owner and issuing an OAuth challenge; no files
+   // are created without same-account verification and explicit Drive consent.
+   return oauth(env,'setup',s,w.id);
   }
   if(path==='/auth/drive/login'&&req.method==='GET'){
    const s=await auth(req,db),w=await ownerWorkspace(db,s);
