@@ -75,6 +75,13 @@ async function setupCallback(r,cookie,account){const u=new URL(r.headers.get('lo
 const a=await login('alice'),b=await login('bob');
 assert.equal((await call('/api/transactions',{cookie:a})).status,401);
 assert.equal(files.size,0);
+// A no-referrer policy on an HTML form can cause Chromium to send Origin: null.
+// Preserve the same-origin form Origin and reject all foreign/null origins.
+assert.equal((await call('/workspace',{cookie:a})).headers.get('referrer-policy'),'same-origin');
+for(const badOrigin of ['null','https://evil.example.test','']){
+ assert.equal((await call('/workspace/create',{cookie:a,method:'POST',headers:{origin:badOrigin},body:new URLSearchParams({name:'Blocked'})})).status,403);
+}
+assert.equal(registryStorage.local.prepare('SELECT count(*) AS n FROM workspace_registry').get().n,0);
 const begin=await beginSetup(a,'Alice Private');
 assert.equal(files.size,0);
 assert.equal((await setupCallback(begin,a,'bob')).headers.get('location'),'/workspace?error=account');
