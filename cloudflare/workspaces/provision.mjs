@@ -1,11 +1,12 @@
 import {HEADERS} from '../../model.js';
 import {Sheets} from '../../sheets.js';
+import {inspectExisting} from './existing-sheet.mjs';
 import {failure} from './security.mjs';
 const types={spreadsheet:'application/vnd.google-apps.spreadsheet',folder:'application/vnd.google-apps.folder'};
 const fields='id,mimeType,trashed,ownedByMe,appProperties,capabilities(canEdit,canAddChildren)';
 const fileId=/^[\w-]{10,200}$/;
 const root='https://www.googleapis.com/drive/v3/files';
-export async function provisionResources({storage,workspace,token,fetcher=fetch}){
+export async function provisionResources({storage,workspace,token,env={},fingerprint,fetcher=fetch}){
  if(!/^[0-9a-f-]{36}$/i.test(workspace.id))throw failure(400,'Workspace tidak valid.');
  const tagged=(file,kind)=>file&&fileId.test(file.id||'')&&file.mimeType===types[kind]&&file.ownedByMe===true&&!file.trashed&&file.appProperties?.catkeuWorkspace===workspace.id&&file.appProperties?.catkeuKind===kind&&(kind==='folder'?file.capabilities?.canAddChildren===true:file.capabilities?.canEdit===true);
  async function request(url,opts={}){
@@ -33,9 +34,23 @@ export async function provisionResources({storage,workspace,token,fetcher=fetch}
   if(!tagged(file,kind))throw failure(409,'Google belum mengonfirmasi kepemilikan file.');
   await storage.put(key,file.id);return file.id;
  }
- const folderId=await ensure('folder'),spreadsheetId=await ensure('spreadsheet');
+ let spreadsheetId,existingPlan;
+ if(workspace.source==='existing'){
+  spreadsheetId=workspace.spreadsheetId;
+  const plan=existingPlan=await inspectExisting({id:spreadsheetId,workspace,token,env,fetcher});
+  if(fingerprint&&plan.fingerprint!==fingerprint)throw failure(409,'Spreadsheet berubah. Periksa ulang sebelum menghubungkan.');
+  if(workspace.ready&&plan.mode!=='compatible')throw failure(409,'Spreadsheet aktif tidak kompatibel.');
+ }
+ const folderId=await ensure('folder');
+ if(!spreadsheetId)spreadsheetId=await ensure('spreadsheet');
  const sheet=new Sheets(spreadsheetId,token,fetcher).useSubcategories();
- try{await sheet.inspect()}catch{
+ if(existingPlan){
+  const check=await inspectExisting({id:spreadsheetId,workspace,token,env,fetcher});
+  if(check.fingerprint!==existingPlan.fingerprint)throw failure(409,'Spreadsheet berubah selama persiapan. Periksa ulang.');
+  if(check.mode==='compatible')return {folderId,spreadsheetId};
+ }
+ try{await sheet.inspect();if(existingPlan)throw failure(409,'Spreadsheet berubah selama persiapan.')}catch(e){
+  if(existingPlan&&e.status)throw e;
   const info=await sheet.request('?fields='+encodeURIComponent('properties(title),sheets(properties(sheetId,title,gridProperties),tables(tableId,name,range))'));
   if(info.sheets?.length!==1||info.sheets[0].tables?.length)throw failure(409,'Struktur spreadsheet sudah berubah. Tidak ada data yang ditimpa.');
   const {sheetId,title}=info.sheets[0].properties;

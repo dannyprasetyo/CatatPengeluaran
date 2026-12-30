@@ -20,3 +20,4 @@ await transform('attachment-ui.js',"credentials:'same-origin'});", "credentials:
 await transform('app.js',"if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});", "document.getElementById('workspaceSwitcher')?.addEventListener('click',e=>{if(working||saveJob||needsSync||attachments.pending()||receiptScanner.pending()||importUI.pending()){e.preventDefault();toast('Tunggu penyimpanan atau upload selesai sebelum mengganti workspace.',true)}});");
 const sw=new URL('../../dist/sw.js',import.meta.url);await writeFile(sw,(await readFile(sw,'utf8')).replace('catat-private-v51','catat-private-workspace-preview-v1'));
 console.log('Preview assets ready. Use only wrangler.workspace-preview.jsonc.');
+await writeFile(new URL('workspace-picker.js',dist),await readFile(new URL('./workspace-picker.js',import.meta.url)));

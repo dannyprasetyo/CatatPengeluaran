@@ -2,6 +2,7 @@ import {dispatch} from '../worker.mjs';
 import {initMembers,owner,findMember} from '../members.mjs';
 import {activateStage,synchronizeStage,stageMeta} from '../staging.mjs';
 import {createSqlAdapter} from './sql-adapter.mjs';
+import {inspectExisting} from './existing-sheet.mjs';
 import {provisionResources} from './provision.mjs';
 import {failure,seal,unseal,tokenRequest,requireIdentity,DRIVE_SCOPE,decodeIdentity} from './security.mjs';
 const json=(v,status=200)=>Response.json(v,{status,headers:{'cache-control':'no-store'}});
@@ -37,15 +38,20 @@ export class WorkspaceTenant{
  }
  async schedule(){if(await this.storage.getAlarm()===null)await this.storage.setAlarm(Date.now()+INTERVAL)}
  async alarm(){return this.serialize(async()=>{try{const c=await this.config();if(c?.ready)await synchronizeStage(this.tenantEnv(c,null))}finally{if((await this.config())?.ready)await this.storage.setAlarm(Date.now()+INTERVAL)}})}
- async setup(req){
+ async setup(req,prepareOnly=false){
   const {workspace,identity:raw,tokens}=await req.json(),identity=requireIdentity(raw);
   if(!workspace?.id||workspace.owner_sub!==identity.sub||typeof workspace.name!=='string')throw failure(403,'Pemilik workspace tidak valid.');
   let c=await this.config();
   if(c&&(c.id!==workspace.id||c.owner.sub!==identity.sub))throw failure(403,'Workspace tidak cocok.');
-  if(!c){c={id:workspace.id,name:workspace.name,owner:identity,ready:false};await this.storage.put('workspace-config',c)}
+  if(!c){c={id:workspace.id,name:workspace.name,owner:identity,source:workspace.source||'new',ready:false};await this.storage.put('workspace-config',c)}
   let old;try{const encrypted=await this.storage.get('owner-tokens');if(encrypted)old=await unseal(this.env,encrypted,'workspace:'+c.id)}catch{}
+  if((c.source||'new')!==(workspace.source||'new'))throw failure(409,'Pilihan spreadsheet sudah terkunci.');
   await this.saveToken(c.id,tokens,old);
-  const resources=await provisionResources({storage:this.storage,workspace:c,token:await this.ownerToken(c)});
+  if(prepareOnly){if(c.source!=='existing')throw failure(409,'Workspace tidak dalam persiapan.');return json({ok:true})}
+  return this.finish(c);
+ }
+ async finish(c,fingerprint){
+  const resources=await provisionResources({storage:this.storage,workspace:c,token:await this.ownerToken(c),env:this.env,fingerprint});
   c={...c,...resources};
   if(!c.ready){
    const env=this.tenantEnv(c,null);
@@ -70,7 +76,21 @@ export class WorkspaceTenant{
  async handle(req){
   const url=new URL(req.url);
   if(url.hostname==='workspace.internal'&&url.pathname==='/provision'&&req.method==='POST')return this.setup(req);
-  const c=await this.config();if(!c?.ready)throw failure(409,'Workspace belum selesai disiapkan.');
+  if(url.hostname==='workspace.internal'&&url.pathname==='/prepare-existing'&&req.method==='POST')return this.setup(req,true);
+  const c=await this.config();
+  if(url.hostname==='workspace.internal'&&['/picker-config','/validate-sheet','/attach-sheet'].includes(url.pathname)&&req.method==='POST'){
+   const body=await req.json(),who=requireIdentity(body.identity);
+   if(!c||c.source!=='existing'||c.owner.sub!==who.sub||c.owner.email!==who.email)throw failure(403,'Pemilik workspace tidak valid.');
+   if(url.pathname==='/picker-config')return json({accessToken:await this.ownerToken(c)});
+   if(c.spreadsheetId&&c.spreadsheetId!==body.id)throw failure(409,'Spreadsheet telah dikunci.');
+   if(url.pathname==='/validate-sheet')return json(await inspectExisting({id:body.id,workspace:c,token:await this.ownerToken(c),env:this.env}));
+   if(c.ready)return json({spreadsheetId:c.spreadsheetId,folderId:c.folderId});
+   const plan=await inspectExisting({id:body.id,workspace:c,token:await this.ownerToken(c),env:this.env});
+   if(plan.fingerprint!==body.fingerprint)throw failure(409,'Spreadsheet berubah. Periksa ulang.');
+   const next={...c,spreadsheetId:body.id};await this.storage.put('workspace-config',next);
+   return this.finish(next,body.fingerprint);
+  }
+  if(!c?.ready)throw failure(409,'Workspace belum selesai disiapkan.');
   const raw=req.headers.get(privateIdentity);if(!raw)throw failure(401,'Identitas diperlukan.');
   const identity=requireIdentity(decodeIdentity(raw)),user=await this.membership(c,identity);
   if(!user)throw failure(403,'Akses workspace ditolak.');

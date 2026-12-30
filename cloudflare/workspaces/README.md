@@ -32,3 +32,22 @@ node cloudflare/workspaces/build-preview.mjs
 ```
 
 The preview test uses independent mocked accounts and files, local SQLite, OAuth code exchange, limited consent, lost creation acknowledgment recovery, private photo access, cross-workspace denial, stale tab guards, invite/revoke, refresh, CSRF and production-binding guard. It does not verify Google Cloud settings, real Cloudflare runtime behavior or Google consent with live test users.
+
+### Connect a personal existing Google Sheet (preview only)
+
+New workspace owners can choose a new spreadsheet or their own existing native
+Google Sheet. For the existing-file option, configure Google Picker API on the
+same OAuth project, create a browser API key restricted to the exact preview
+origin and Google Picker API, and set `GOOGLE_PICKER_API_KEY` on the preview Worker.
+The Picker gets a short-lived owner access token using `drive.file`; no refresh
+token is exposed. The optional link must match the Picker-selected file.
+No file is modified before the owner confirms a read-only validation result.
+Only owner-editable native Google Sheets with a compatible nine-column
+Pengeluaran table, or a single empty tab, are accepted. Existing rows and
+creator values are retained, except missing Transaction IDs are filled on
+activation. Existing formulas, invalid rows, or data below the table are rejected.
+Close other spreadsheet editors during setup. The file is reserved uniquely
+before attachment; a failed activation can be retried with the same sheet.
+An activated workspace cannot be rebound to a different spreadsheet.
+The original ledger is blocked, and additional protected ID can be supplied
+as `WORKSPACE_PROTECTED_SHEET_ID` (never the production SPREADSHEET_ID binding).

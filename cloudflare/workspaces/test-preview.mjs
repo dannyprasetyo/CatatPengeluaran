@@ -12,8 +12,8 @@ function storage(){
   transactionSync(fn){local.exec('BEGIN');try{const x=fn();local.exec('COMMIT');return x}catch(e){local.exec('ROLLBACK');throw e}}};
 }
 const registryStorage=storage(),tenants=new Map(),tenantStorage=new Map();
-const env={WORKSPACE_PREVIEW:'1',WORKSPACE_REGISTRY_DB:createSqlAdapter(registryStorage),WORKSPACE_ENCRYPTION_KEY:Buffer.alloc(32,7).toString('base64'),GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-client-secret',APP_ORIGIN:origin,ASSETS:{fetch:async()=>new Response('<html><head></head><body>preview shell</body></html>')},WORKSPACE_TENANTS:{idFromName:id=>id,get(id){if(!tenants.has(id)){const s=storage();tenantStorage.set(id,s);tenants.set(id,new WorkspaceTenant({storage:s},env))}return tenants.get(id)}}};
-const users={alice:{sub:'alice',email:'alice@example.test',email_verified:true,name:'Alice 李'},bob:{sub:'bob',email:'bob@example.test',email_verified:true,name:'Bob'},carol:{sub:'carol',email:'carol@example.test',email_verified:true,name:'Carol'},recycled:{sub:'other-alice',email:'alice@example.test',email_verified:true,name:'Other Alice'}};
+const env={WORKSPACE_PREVIEW:'1',WORKSPACE_REGISTRY_DB:createSqlAdapter(registryStorage),WORKSPACE_ENCRYPTION_KEY:Buffer.alloc(32,7).toString('base64'),GOOGLE_CLIENT_ID:'123456-test-client',GOOGLE_PICKER_API_KEY:'test-picker-key',GOOGLE_CLIENT_SECRET:'test-client-secret',APP_ORIGIN:origin,ASSETS:{fetch:async()=>new Response('<html><head></head><body>preview shell</body></html>')},WORKSPACE_TENANTS:{idFromName:id=>id,get(id){if(!tenants.has(id)){const s=storage();tenantStorage.set(id,s);tenants.set(id,new WorkspaceTenant({storage:s},env))}return tenants.get(id)}}};
+const users={dave:{sub:'dave',email:'dave@example.test',email_verified:true,name:'Dave'},eve:{sub:'eve',email:'eve@example.test',email_verified:true,name:'Eve'},alice:{sub:'alice',email:'alice@example.test',email_verified:true,name:'Alice 李'},bob:{sub:'bob',email:'bob@example.test',email_verified:true,name:'Bob'},carol:{sub:'carol',email:'carol@example.test',email_verified:true,name:'Carol'},recycled:{sub:'other-alice',email:'alice@example.test',email_verified:true,name:'Other Alice'}};
 const files=new Map(),sheets=new Map(),media=new Map(),writes=[];let fileCounter=0,loseCreate=false;
 const j=(v,status=200)=>Response.json(v,{status});
 const ownerFiles=(account)=>[...files.values()].filter(f=>f.account===account);
@@ -60,7 +60,7 @@ globalThis.fetch=async(input,options={})=>{
  }
  if(url.pathname.includes('/values/')){
   const range=decodeURIComponent(url.pathname.split('/values/')[1]);const m=range.match(/!([A-Z])(\d+):([A-Z])(\d+)/);
-  if(!m)return j({values:[]});
+  if(!m)return j({values:[s.headers,...s.rows].filter(r=>r.some(v=>v!==''&&v!=null))});
   const [,a,start,b,end]=m,values=Array.from({length:Number(end)-Number(start)+1},(_,i)=>{const row=Number(start)+i;return (row===10?s.headers:s.rows[row-11]||[]).slice(a.charCodeAt(0)-65,b.charCodeAt(0)-64)});
   while(values.length&&!values.at(-1).some(v=>v!==''&&v!=null))values.pop();return j({values});
  }
@@ -143,3 +143,49 @@ await call('/api/attachments/file?transaction='+id+'&id='+photoId,{cookie:a});
 assert.ok((await unseal(env,aStorage.kv.get('owner-tokens'),'workspace:'+wa.id)).expires>Date.now());assert.ok(await tenantStorage.get(wa.id).getAlarm());
 assert.ok(writes.every(w=>sheets.get(w.id).account===w.account));
 console.log('PASS: two verified accounts, explicit limited Drive consent, lost create acknowledgement recovery, isolated Google files and ledger, scoped categories, cross-workspace denied, attachments and sync, encrypted owner tokens, invitations and revocation, CSRF and production binding guards.');
+
+// Existing file: consent alone must not create or mutate any Drive file.
+const d=await login('dave'),e=await login('eve');
+async function existingStart(cookie,account){
+ await call('/workspace/create',{cookie,method:'POST',body:new URLSearchParams({name:account+' existing',source:'existing'})});
+ const before=files.size,cb=await setupCallback(await call('/auth/workspace/setup',{cookie}),cookie,account);
+ assert.equal(cb.headers.get('location'),'/workspace/picker');
+ assert.equal(files.size,before);
+ assert.ok((await (await call('/workspace/picker',{cookie})).text()).includes('Pilih dari Google Drive'));
+}
+await existingStart(d,'dave');await existingStart(e,'eve');
+const dr=registryStorage.local.prepare('SELECT * FROM workspace_registry WHERE owner_sub=?').get('dave');
+const existingId='manual-spreadsheet-dave',badId='bad-spreadsheet-dave',blankId='blank-spreadsheet-eve';
+function seed(id,account,rows,width=9,headers=[...HEADERS,'Created By','Transaction ID','Subkategori']){
+ files.set(id,{id,name:id,mimeType:'application/vnd.google-apps.spreadsheet',account,ownedByMe:true,trashed:false,capabilities:{canEdit:true}});
+ sheets.set(id,{title:id,sheetTitle:width?'Pengeluaran':'Sheet1',headers,rows,width,end:Math.max(11,10+rows.length),account});
+}
+seed(existingId,'dave',[[serial('2026-12-30'),'Kantor','Saved before CatKeu',20000,'','Desember 2026','Dave',crypto.randomUUID(),'']]);
+seed(badId,'dave',[['existing incompatible data']],0,[]);
+seed(blankId,'eve',[],0,[]);
+const validate=(cookie,id,link='')=>call('/workspace/validate-sheet',{cookie,method:'POST',body:{id,link}});
+const attach=(cookie,id,fingerprint,confirmed=true)=>call('/workspace/attach-sheet',{cookie,method:'POST',body:{id,fingerprint,confirmed}});
+assert.equal((await call('/workspace/picker-config',{cookie:d,method:'POST',body:{}})).status,200);
+const before=files.size,writesBefore=writes.length;
+assert.equal((await validate(d,badId)).status,409);
+assert.equal((await validate(d,blankId)).status,403);
+assert.equal((await validate(d,existingId,'https://docs.google.com/spreadsheets/d/'+badId+'/edit')).status,400);
+assert.equal((await validate(d,wa.spreadsheet_id)).status,403);
+let plan=await (await validate(d,existingId)).json();assert.equal(plan.count,1);assert.equal(plan.mode,'compatible');
+assert.equal(files.size,before);assert.equal(writes.length,writesBefore);
+assert.equal((await attach(d,existingId,plan.fingerprint,false)).status,400);
+sheets.get(existingId).rows[0][2]='Updated outside CatKeu';
+assert.equal((await attach(d,existingId,plan.fingerprint)).status,409);
+plan=await (await validate(d,existingId)).json();
+const original=structuredClone(sheets.get(existingId).rows);
+const attached=await attach(d,existingId,plan.fingerprint);assert.equal(attached.status,200,await attached.clone().text());
+assert.equal(files.size,before+1);assert.deepEqual(sheets.get(existingId).rows,original);
+selectedTabs.set(d,dr.id);assert.equal((await get(d)).rows[0][2],'Updated outside CatKeu');
+assert.equal((await validate(d,badId)).status,403);
+assert.equal((await setupCallback(await call('/auth/workspace/setup',{cookie:d}),d,'dave')).headers.get('location'),'/');
+assert.equal(files.size,before+1);
+const ep=await (await validate(e,blankId)).json();assert.equal(ep.mode,'empty');
+assert.equal((await attach(e,blankId,ep.fingerprint)).status,200);
+assert.equal(sheets.get(blankId).width,9);
+assert.equal(files.size,before+2);
+console.log('PASS: existing sheet selection, no premature writes, cross-account and link mismatch rejection, incompatible data preserved, stale confirmation blocked, existing rows preserved, reconnect idempotent, empty sheet initialization.');
