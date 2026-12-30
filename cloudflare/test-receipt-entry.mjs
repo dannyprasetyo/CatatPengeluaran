@@ -5,6 +5,13 @@ const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
 const editor=html.slice(html.indexOf('<dialog id="editor"'),html.indexOf('</dialog>',html.indexOf('<dialog id="editor"')));
 assert.ok(editor.indexOf('id="detail"')<editor.indexOf('id="account"'));
+assert.doesNotMatch(editor,/id="quickCats"|class="chips"/);
+assert.doesNotMatch(app,/quickCats/);
+assert.match(editor,/<select id="category" required>/);
+assert.ok(editor.indexOf('id="category"')<editor.indexOf('id="subcategory"'));
+assert.match(app,/\$\('category'\)\.onchange=\(\)=>setSubcategoryOptions\(\)/);
+console.log('PASS: category history chips removed without affecting dropdown or optional subcategory.');
+
 assert.ok(editor.indexOf('id="scanEntry"')<editor.indexOf('id="closeEditor"'));
 assert.equal(html.includes('id="addMethodDialog"'),false);
 assert.match(app,/\$\('add'\)\.onclick=\(\)=>\{if\(ensureWriteSession\(\)\)openEditor\(\)\}/);
