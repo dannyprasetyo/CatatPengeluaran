@@ -24,7 +24,7 @@ function busy(value,label='Memuat…',overlay=true){working=value;$('busy').hidd
 function connected(v){$('connection').hidden=v;$('workspace').hidden=!v;$('nav').hidden=!v;$('add').hidden=!v;$('sync').hidden=!v;$('homeHeader').hidden=!v||page!=='dashboard'}
 connected(false);
 function fail(err){if(err.status===401){clearWorkspace();toast('Sesi Google telah berakhir. Masuk kembali.',true)}else toast(err.message||'Terjadi kesalahan.',true)}
-function clearWorkspace(){exportUI.reset();importUI.reset();amountKeypad.cancel();receiptScanner.reset();attachments.reset();dropdowns.close(false);calendars.close(false);saveJob=null;renderSaveNotice();clearTimeout(stageRefreshTimer);refreshGeneration++;clearCategoryDrilldown();api=null;referenceCats=[];items=[];skipped=0;edit=null;connected(false);if($('editor').open)$('editor').close();$('amount').value='';$('detail').value='';$('category').value='';$('account').value='';['historyList','categoriesChart','trend','comparisonBars','categoryList','accountOptions'].forEach(id=>$(id).replaceChildren());updateHomeTotals(0,0);categoryAmountNodes=[];set('topCat','—');set('topAmount','Rp 0');set('dailyAvg','Rp 0');set('compare','—');set('compareDetail','');set('count','0');set('days','');set('periodLabel','');set('historyCount','');historyMonthKey='';historySelection='';historyCategory='';historySubcategory='';userScope=historyUserScope='';$('memberList').replaceChildren();setHistoryFilter(false);setDashboardFilter(false);shown=40;set('connectionInfo','');set('referenceCount','Daftar kategori transaksi');set('categoryCount','0 kategori');set('insightPeriod','');$('search').value='';setHistorySearch(false);resetCategoryForm();expandedSubcategory=editingSubcategory=null;go('dashboard')}
+function clearWorkspace(){if($('deleteConfirmation').open)$('deleteConfirmation').close();exportUI.reset();importUI.reset();amountKeypad.cancel();receiptScanner.reset();attachments.reset();dropdowns.close(false);calendars.close(false);saveJob=null;renderSaveNotice();clearTimeout(stageRefreshTimer);refreshGeneration++;clearCategoryDrilldown();api=null;referenceCats=[];items=[];skipped=0;edit=null;connected(false);if($('editor').open)$('editor').close();$('amount').value='';$('detail').value='';$('category').value='';$('account').value='';['historyList','categoriesChart','trend','comparisonBars','categoryList','accountOptions'].forEach(id=>$(id).replaceChildren());updateHomeTotals(0,0);categoryAmountNodes=[];set('topCat','—');set('topAmount','Rp 0');set('dailyAvg','Rp 0');set('compare','—');set('compareDetail','');set('count','0');set('days','');set('periodLabel','');set('historyCount','');historyMonthKey='';historySelection='';historyCategory='';historySubcategory='';userScope=historyUserScope='';$('memberList').replaceChildren();setHistoryFilter(false);setDashboardFilter(false);shown=40;set('connectionInfo','');set('referenceCount','Daftar kategori transaksi');set('categoryCount','0 kategori');set('insightPeriod','');$('search').value='';setHistorySearch(false);resetCategoryForm();expandedSubcategory=editingSubcategory=null;go('dashboard')}
 
 async function restoreSession(){
  if(working||authPending)return;
@@ -666,12 +666,36 @@ async function mutate(action,success){
  }catch(e){writeError(e)}finally{busy(false)}
 }
 $('transactionForm').onsubmit=e=>{e.preventDefault();if(working||authPending||!api)return;if(!$('detail').value.trim()){toast('Deskripsi wajib diisi.',true);$('detail').focus();return}if(!attachments.canSubmit())return;let values;try{const selected=$('category').value;if(!referenceCats.includes(selected)&&!(edit&&edit.raw[1]===selected))throw new Error('Pilih kategori dari Referensi Data.');const a=$('amount').value.replace(/\./g,'');if(!/^\d+$/.test(a))throw new Error('Nominal harus angka Rupiah positif.');values=rowValues({amount:Number(a),date:$('date').value,category:$('category').value,account:$('account').value,detail:$('detail').value});if(api.staging?.active)values.push($('subcategoryField').hidden?'':$('subcategory').value)}catch(err){toast(err.message,true);return}if(!ensureWriteSession())return;const target=edit,id=draftId,success=target?'Perubahan disimpan.':'Transaksi tersimpan.';if(api.staging?.active)sendBackgroundSave(target?'edit':'add',target,values,id,success);else mutate(()=>target?api.edit(target,values):api.add(values,id),success)};
-function deleteTransaction(t){if(working||authPending||!t||!api||!canEdit(t))return;if(!ensureWriteSession())return;if(confirm('Hapus transaksi '+t.category+' sebesar '+rupiah(t.amount)+' pada '+humanDate(t.date)+'? '+(api.staging?.active?'Data akan dihapus dari Google Sheets saat sinkronisasi.':'Baris transaksi akan dihapus dari tabel Google Sheets.'))){if(api.staging?.active)sendBackgroundSave('delete',t,null,null,'Transaksi dihapus.');else mutate(()=>api.remove(t),'Transaksi dihapus.')}}
+// Keep the user's choice inside CatKeu rather than an OS/browser confirm prompt.
+function confirmDeleteTransaction(t){
+ const dialog=$('deleteConfirmation');
+ set('deleteConfirmCategory',t.category);
+ set('deleteConfirmAmount',rupiah(t.amount));
+ set('deleteConfirmDate',humanDate(t.date));
+ set('deleteConfirmDescription',t.detail||'');
+ $('deleteConfirmDescription').hidden=!t.detail;
+ set('deleteConfirmNote',api.staging?.active?'Data akan dihapus dari Google Sheets saat sinkronisasi.':'Baris transaksi akan dihapus dari Google Sheets.');
+ return new Promise(resolve=>{
+  dialog.returnValue='';
+  dialog.addEventListener('close',()=>resolve(dialog.returnValue==='delete'),{once:true});
+  dialog.showModal();
+ });
+}
+async function deleteTransaction(t){
+ if(working||authPending||!t||!api||!canEdit(t)||$('deleteConfirmation').open)return;
+ if(!ensureWriteSession())return;
+ const client=api,staging=!!api.staging?.active;
+ if(!await confirmDeleteTransaction(t))return;
+ // A confirmation must never delete data from a session that changed while open.
+ if(working||authPending||api!==client||!!api.staging?.active!==staging||!canEdit(t)||!ensureWriteSession())return;
+ if(staging)sendBackgroundSave('delete',t,null,null,'Transaksi dihapus.');
+ else mutate(()=>api.remove(t),'Transaksi dihapus.');
+}
 $('delete').onclick=()=>deleteTransaction(edit);
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}};window.addEventListener('appinstalled',()=>{$('install').hidden=true});
 window.addEventListener('offline',()=>{if(api){set('status','Offline');$('status').classList.add('warn')}toast('Tidak ada internet. Penyimpanan membutuhkan koneksi.',true)});window.addEventListener('online',()=>{if(api){set('status','Perlu sinkronisasi');$('status').classList.add('warn')}});
 let lastStageRefresh=0,refreshGeneration=0,stageRefreshTimer,stageRefreshInFlight=false;
-function mayRefreshStage(){return !!api?.staging?.active&&!saveJob&&!working&&!needsSync&&!document.hidden&&!$('editor').open&&!receiptScanner.open()&&!$('transactionDetail').open}
+function mayRefreshStage(){return !$('deleteConfirmation').open&&!!api?.staging?.active&&!saveJob&&!working&&!needsSync&&!document.hidden&&!$('editor').open&&!receiptScanner.open()&&!$('transactionDetail').open}
 function queueStageRefresh(delay=2500){
  clearTimeout(stageRefreshTimer);
  stageRefreshTimer=setTimeout(()=>{
@@ -761,9 +785,10 @@ const driveResult=new URL(location.href).searchParams.get('drive_result');
 if(driveResult){history.replaceState(null,'',location.pathname);toast(driveResult==='ready'?'Folder Lampiran CatKeu berhasil dihubungkan.':'Drive belum terhubung. Periksa izin di Pengaturan.',driveResult!=='ready')}
 // Android Back: dismiss the topmost overlay, then drill up one page with scroll preserved.
 function backNeeded(){
- return !!api&&!$('workspace').hidden&&(page!=='dashboard'||receiptScanner.open()||$('editor').open||$('transactionDetail').open||$('photoViewer').open||$('choiceSheet')?.open||$('calendarDialog')?.open||!$('dashboardFilterPanel').hidden||!$('historyFilterPanel').hidden||!!document.querySelector('.tx-menu:not([hidden])')||working||!!saveJob||attachments.pending())
+ return !!api&&!$('workspace').hidden&&(page!=='dashboard'||$('deleteConfirmation').open||receiptScanner.open()||$('editor').open||$('transactionDetail').open||$('photoViewer').open||$('choiceSheet')?.open||$('calendarDialog')?.open||!$('dashboardFilterPanel').hidden||!$('historyFilterPanel').hidden||!!document.querySelector('.tx-menu:not([hidden])')||working||!!saveJob||attachments.pending())
 }
 function backOne(){
+ if($('deleteConfirmation').open){$('deleteConfirmation').close();return}
  if(importUI.editing()&&!$('choiceSheet')?.open&&!$('calendarDialog')?.open){importUI.closeEdit();return}
  if($('photoViewer').open){$('closePhotoViewer').click();return}
  if($('calendarDialog')?.open){calendars.close();return}

@@ -871,3 +871,23 @@ body:has(#homeHeader[hidden]) main{padding-top:max(14px,env(safe-area-inset-top)
 
 .photo-menu-status{padding:5px 8px;overflow-wrap:anywhere;color:var(--muted)}
 .photo-menu-retry{font-size:.8rem;min-height:38px;padding:6px 10px}
+
+/* In-app destructive action confirmation; follows all CatKeu skins. */
+dialog.delete-confirmation{box-sizing:border-box;inset:0;margin:auto;width:min(380px,calc(100% - 32px));max-width:calc(100% - 32px);max-height:calc(100dvh - 32px);height:fit-content;padding:18px;border:1px solid var(--line);border-radius:22px;background:var(--surface);color:var(--text);box-shadow:0 18px 60px #0005}
+:root[data-theme="dark"] dialog.delete-confirmation{border:1px solid var(--line);box-shadow:0 18px 60px #0009}
+dialog.delete-confirmation::backdrop{background:#0008;backdrop-filter:blur(3px)}
+.delete-confirmation form{display:grid;gap:14px}
+.delete-confirm-brand{display:flex;align-items:center;gap:9px;color:var(--accent);font-size:.95rem}
+.delete-confirm-brand img{border-radius:8px;display:block}
+.delete-confirm-heading{display:flex;align-items:center;gap:10px}
+.delete-confirm-heading h2{margin:0;font-size:1.15rem}
+.delete-confirm-icon{width:42px;height:42px;flex:0 0 42px;border-radius:13px;background:var(--danger-surface,#fff1f2);color:var(--danger,var(--feedback-error));display:grid;place-items:center}
+.delete-confirm-summary{display:flex;justify-content:space-between;align-items:start;gap:10px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--control);font-size:.88rem}
+.delete-confirm-summary>div{min-width:0;overflow-wrap:anywhere}
+.delete-confirm-summary p{font-size:.78rem;color:var(--muted);margin:4px 0 0}
+#deleteConfirmAmount{color:var(--danger,var(--feedback-error));text-align:right;overflow-wrap:anywhere;max-width:45%;flex-shrink:0}
+#deleteConfirmNote{font-size:.83rem;color:var(--muted);line-height:1.5;margin:0}
+.delete-confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.delete-confirm-actions button{min-height:44px;border-radius:12px;font-size:.94rem;font-weight:700}
+.delete-confirm-submit{background:#b72c42;color:#fff;border:1px solid #b72c42}
+.delete-confirm-submit:hover{background:#a52236}

@@ -12,9 +12,9 @@
 <link rel="icon" href="./icons/catkeu-launcher-192.png">
 <link rel="apple-touch-icon" href="./icons/catkeu-launcher-192.png">
 <script src="./appearance.js?v=51"></script>
-<link rel="stylesheet" href="./styles.css?v=51">
+<link rel="stylesheet" href="./styles.css?v=52">
 
-<script type="module" src="./app.js?v=51"></script>
+<script type="module" src="./app.js?v=52"></script>
 </head>
 <body class="centered-nav">
 <header id="homeHeader" class="top" hidden><div class="brand"><img class="logo" src="./icons/catkeu-launcher-192.png" alt="" width="42" height="42"><div><strong>CatKeu</strong><small>Keuangan pribadi</small></div></div><div class="header-actions"><button id="darkMode" class="icon-btn header-theme" type="button" aria-label="Mode gelap" aria-pressed="false" title="Aktifkan mode gelap"><svg class="header-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/></svg><svg class="header-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg></button><button id="sync" class="icon-btn page-action" type="button" data-refresh aria-label="Muat ulang data" title="Muat ulang data"><svg class="menu-icon" data-icon="refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7"/></svg></button></div></header>
@@ -103,5 +103,16 @@
 <dialog id="amountKeypadDialog" class="amount-keypad" aria-labelledby="amountKeypadTitle"><div class="sheet-head"><h2 id="amountKeypadTitle">Nominal</h2><button type="button" class="icon-btn" data-calc-key="cancel" aria-label="Batal">×</button></div><div class="calc-display"><div id="calcExpression" class="calc-expression">0</div><strong id="calcResult" aria-live="polite">Rp 0</strong><p id="calcHint" class="micro" aria-live="polite"></p></div><div class="calc-grid"><button type="button" data-calc-key="7" class="calc-key ">7</button><button type="button" data-calc-key="8" class="calc-key ">8</button><button type="button" data-calc-key="9" class="calc-key ">9</button><button type="button" data-calc-key="/" class="calc-key calc-op" aria-label="Bagi">÷</button><button type="button" data-calc-key="4" class="calc-key ">4</button><button type="button" data-calc-key="5" class="calc-key ">5</button><button type="button" data-calc-key="6" class="calc-key ">6</button><button type="button" data-calc-key="*" class="calc-key calc-op" aria-label="Kali">×</button><button type="button" data-calc-key="1" class="calc-key ">1</button><button type="button" data-calc-key="2" class="calc-key ">2</button><button type="button" data-calc-key="3" class="calc-key ">3</button><button type="button" data-calc-key="-" class="calc-key calc-op" aria-label="Kurang">−</button><button type="button" data-calc-key="0" class="calc-key ">0</button><button type="button" data-calc-key="00" class="calc-key ">00</button><button type="button" data-calc-key="backspace" class="calc-key calc-action" aria-label="Hapus satu angka">⌫</button><button type="button" data-calc-key="+" class="calc-key calc-op" aria-label="Tambah">+</button><button type="button" data-calc-key="clear" class="calc-key calc-action" aria-label="Hapus semua">C</button><button type="button" data-calc-key="=" class="calc-key calc-op" aria-label="Hitung">=</button><button type="button" data-calc-key="done" class="calc-key primary calc-done" aria-label="Gunakan nominal" id="calcDone">Selesai</button></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="busy" hidden role="status"><img class="launch-logo" src="./icons/catkeu-launcher-192.png" width="64" height="64" alt=""><strong class="launch-name">CatKeu</strong><div class="spinner"></div><span id="busyText">Memuat…</span></div>
+<dialog id="deleteConfirmation" class="delete-confirmation" aria-labelledby="deleteConfirmTitle" aria-describedby="deleteConfirmNote">
+<form method="dialog">
+<div class="delete-confirm-brand"><img src="./icons/catkeu-launcher-192.png" alt="" width="28" height="28"><strong>CatKeu</strong></div>
+<div class="delete-confirm-heading"><span class="delete-confirm-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg></span><h2 id="deleteConfirmTitle">Hapus transaksi?</h2></div>
+<div class="delete-confirm-summary">
+<div><strong id="deleteConfirmCategory"></strong><p id="deleteConfirmDescription"></p><p id="deleteConfirmDate"></p></div>
+<strong id="deleteConfirmAmount"></strong>
+</div>
+<p id="deleteConfirmNote"></p>
+<div class="delete-confirm-actions"><button type="submit" value="cancel" class="secondary" autofocus>Batal</button><button type="submit" value="delete" class="delete-confirm-submit">Hapus</button></div>
+</form></dialog>
 </body></html>
 
