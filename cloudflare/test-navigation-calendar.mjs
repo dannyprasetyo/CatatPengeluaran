@@ -20,7 +20,7 @@ let trail=[],page='dashboard';
 const context={importUI:{editing:()=>false},api:{},amountKeypad:{dismiss(){id('amountKeypadDialog').close()}},receiptScanner:{open:()=>id('receiptDialog').open,close(){id('receiptDialog').close()}},editingCategory:null,resetCategoryForm(){context.editingCategory=null;trail.push('cancel-category')},page,$:id,document:doc,working:false,saveJob:null,attachments:{pending:()=>false,closeMenu(){id('editorPhotoMenu').close()}},
  calendars:{close:()=>{id('calendarDialog').close();trail.push('calendar')}},
  dropdowns:{close:()=>{id('choiceSheet').close();trail.push('dropdown')}},
- closeHistoryMenus(){},setHistoryFilter(){id('historyFilterPanel').hidden=true},setHistorySearch(){id('historySearchPanel').hidden=true},setDashboardFilter(){id('dashboardFilterPanel').hidden=true},openIconPicker(){},
+ closeHistoryMenus(){},setCategoryExclusionOpen(){id('categoryExclusionPanel').hidden=true},setHistoryFilter(){id('historyFilterPanel').hidden=true},setHistorySearch(){id('historySearchPanel').hidden=true},setDashboardFilter(){id('dashboardFilterPanel').hidden=true},openIconPicker(){},
  go(p){context.page=p;trail.push('go:'+p)},toast(){}};
 id('workspace').hidden=false;
 id('backToDashboard').onclick=()=>context.go('trendOverview');
@@ -43,6 +43,7 @@ hist.back();assert.equal(id('choiceSheet').open,false);hist.back();assert.equal(
 visit(()=>id('editor').showModal());visit(()=>id('editorPhotoMenu').showModal());hist.back();assert.equal(id('editorPhotoMenu').open,false);assert.equal(id('editor').open,true);hist.back();assert.equal(id('editor').open,false);
 visit(()=>id('editor').showModal());visit(()=>id('amountKeypadDialog').showModal());hist.back();assert.equal(id('amountKeypadDialog').open,false);assert.equal(id('editor').open,true);hist.back();assert.equal(id('editor').open,false);
 visit(()=>id('editor').showModal());visit(()=>id('receiptDialog').showModal());hist.back();assert.equal(id('receiptDialog').open,false);assert.equal(id('editor').open,true);hist.back();assert.equal(id('editor').open,false);
+visit(()=>id('dashboardFilterPanel').hidden=false);visit(()=>id('categoryExclusionPanel').hidden=false);hist.back();assert.equal(id('categoryExclusionPanel').hidden,true);assert.equal(id('dashboardFilterPanel').hidden,false);hist.back();assert.equal(id('dashboardFilterPanel').hidden,true);
 visit(()=>id('editor').showModal());id('editor').close();nav.sync();hist.back();assert.equal(context.page,'dashboard');
 visit(()=>{context.page='categories';context.editingCategory='Kantor'});
 hist.back();assert.equal(context.editingCategory,null);assert.equal(context.page,'categories');
