@@ -4,7 +4,7 @@ const path=new URL('../../dist/index.html',import.meta.url);
 let html=await readFile(path,'utf8');
 const anchor='<button id="disconnect" class="danger-outline">';
 if(!html.includes(anchor))throw Error('Settings layout changed; preview build stopped.');
-html=html.replace(anchor,'<a id="workspaceSwitcher" class="secondary" href="/workspace">Ganti / kelola workspace (Preview)</a>'+anchor);
+html=html.replace(anchor,'<a id="workspaceSwitcher" class="secondary" href="/workspace">Ganti / kelola workspace (Preview)</a><a class="secondary" href="/workspace/privacy">Kebijakan privasi</a>'+anchor);
 html=html.replace('<title>CatKeu — Pengeluaran</title>','<title>CatKeu — Multi-Workspace Preview</title>');
 await writeFile(path,html);
 const dist=new URL('../../dist/',import.meta.url);

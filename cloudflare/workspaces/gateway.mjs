@@ -1,3 +1,4 @@
+import {privacyNotice} from './privacy.mjs';
 import {protectSheet,checkLink} from './existing-sheet.mjs';
 import {reserveWorkspace,completeWorkspace,resolveWorkspace,initRegistry,workspaceSource,claimExistingSheet} from './registry.mjs';
 import {random,digest,tokenRequest,userInfo,requireIdentity,DRIVE_SCOPE,failure,encodeIdentity} from './security.mjs';
@@ -80,26 +81,27 @@ async function callback(req,env,db,url){
   return redirect('/',[clear]);
  }catch(e){return redirect('/workspace?error='+(e.status===403?'account':'provision'),[clear])}
 }
-const errorMessages={cancelled:'Login atau izin dibatalkan. Coba kembali.',account:'Gunakan akun Google pemilik workspace yang sama.',provision:'Workspace belum dapat disiapkan atau Google belum mengonfirmasi file. Coba lanjutkan; aplikasi tidak membuat file duplikat secara otomatis.',denied:'Workspace tidak tersedia atau akses telah dicabut.'};
+const errorMessages={source:'Pilih salah satu sumber data terlebih dahulu.',cancelled:'Login atau izin dibatalkan. Coba kembali.',account:'Gunakan akun Google pemilik workspace yang sama.',provision:'Workspace belum dapat disiapkan atau Google belum mengonfirmasi file. Coba lanjutkan; aplikasi tidak membuat file duplikat secara otomatis.',denied:'Workspace tidak tersedia atau akses telah dicabut.'};
 // Keep same-origin form POST Origin intact in Chromium; cross-origin referrers remain suppressed.
 // OAuth redirects retain their separate no-referrer policy.
 function page(content,picker=false){
- return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace CatKeu — Preview</title><link rel="stylesheet" href="/styles.css"><script src="/appearance.js"></script><body><main><section class="panel connect"><div class="brand"><img src="/icons/catkeu-launcher-192.png" width="42" height="42" alt=""><div><strong>CatKeu</strong><small>Preview workspace terpisah</small></div></div>'+content+'</section></main></body></html>',{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"+(picker?" https://apis.google.com https://www.gstatic.com; frame-src https://docs.google.com https://drive.google.com https://accounts.google.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.google.com":"")+"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'referrer-policy':picker?'strict-origin-when-cross-origin':'same-origin','x-content-type-options':'nosniff'}});
+ return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace CatKeu — Preview</title><link rel="stylesheet" href="/styles.css"><script src="/appearance.js"></script><body><main><section class="panel connect"><div class="brand"><img src="/icons/catkeu-launcher-192.png" width="42" height="42" alt=""><div><strong>CatKeu</strong><small>Preview workspace terpisah</small></div></div>'+content+'<footer style="margin-top:16px;text-align:center;font-size:.85rem"><a href="/workspace/privacy">Kebijakan privasi</a></footer></section></main></body></html>',{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"+(picker?" https://apis.google.com https://www.gstatic.com; frame-src https://docs.google.com https://drive.google.com https://accounts.google.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.google.com":"")+"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'referrer-policy':picker?'strict-origin-when-cross-origin':'same-origin','x-content-type-options':'nosniff'}});
 }
 async function workspacePage(req,env,db,url){
- let s;try{s=await auth(req,db)}catch{return page('<h1>Masuk ke CatKeu</h1><p>Gunakan akun Google sendiri untuk membuat workspace terpisah.</p><a class="primary" href="/auth/login">Masuk dengan Google</a>')}
+ let s;try{s=await auth(req,db)}catch{return page('<h1>CatKeu — catatan pengeluaran</h1><p>Catat, kelompokkan dan pantau pengeluaran dari HP. Hubungkan Google Sheets milik sendiri atau buat yang baru, dengan data workspace terpisah. Login tidak membuat spreadsheet atau folder.</p><a class="primary" href="/auth/login">Masuk dengan Google</a>')}
  const own=await ownerWorkspace(db,s),invites=(await db.prepare('SELECT workspace_id FROM workspace_invites WHERE email=?').bind(s.email).all()).results;
  const candidates=[...new Set([...(own?.state==='ready'?[own.id]:[]),...invites.map(i=>i.workspace_id)])],available=[];
  for(const id of candidates){const w=await canSelect(env,db,id,s);if(w)available.push(w)}
  const choices=available.map(w=>'<form method="post" action="/workspace/select"><input type="hidden" name="id" value="'+escape(w.id)+'"><button class="secondary" type="submit">'+escape(w.name)+' · '+(w.role==='admin'?'Pemilik':'Anggota')+'</button></form>').join('');
  const message=errorMessages[url.searchParams.get('error')];
- return page('<h1>Workspace</h1><p>'+escape(s.name)+' · '+escape(s.email)+'</p>'+(message?'<p role="alert">'+escape(message)+'</p>':'')+choices+(own?'<a class="primary" href="/auth/workspace/setup">'+(own.state==='pending'?'Lanjutkan pembuatan workspace':'Hubungkan ulang Drive pribadi')+'</a>':'<form method="post" action="/workspace/create"><label>Nama workspace<input name="name" maxlength="80" required placeholder="Keuangan pribadi"></label><label>Sumber data<select name="source"><option value="new">Buat spreadsheet baru</option><option value="existing">Gunakan spreadsheet milik sendiri</option></select></label><p class="micro">Untuk file sendiri, pilih melalui Google Picker. CatKeu hanya menghubungkan file kosong atau format CatKeu yang kompatibel. Folder lampiran tetap dibuat terpisah di Drive Anda.</p><button class="primary" type="submit">Buat workspace baru</button></form>')+'<form method="post" action="/workspace/logout"><button class="danger-outline" type="submit">Keluar</button></form>');
+ return page('<h1>Workspace</h1><p>'+escape(s.name)+' · '+escape(s.email)+'</p>'+(message?'<p role="alert">'+escape(message)+'</p>':'')+choices+(own?'<a class="primary" href="/auth/workspace/setup">'+(own.state==='pending'?'Lanjutkan pembuatan workspace':'Hubungkan ulang Drive pribadi')+'</a>':'<form method="post" action="/workspace/create"><label>Nama workspace<input name="name" maxlength="80" required placeholder="Keuangan pribadi"></label><fieldset style="border:0;padding:0;margin:12px 0;min-width:0"><legend style="font-weight:700;margin-bottom:8px">Pilih sumber data</legend><label style="display:flex;align-items:center;gap:12px;border:1px solid currentColor;border-radius:12px;padding:12px;margin-bottom:8px"><input style="width:20px;height:20px;flex:none;margin:0" type="radio" name="source" value="new" required><span><strong>Buat spreadsheet baru</strong><small style="display:block">CatKeu menyiapkan file di Drive Anda setelah Anda memberi izin.</small></span></label><label style="display:flex;align-items:center;gap:12px;border:1px solid currentColor;border-radius:12px;padding:12px"><input style="width:20px;height:20px;flex:none;margin:0" type="radio" name="source" value="existing" required><span><strong>Hubungkan spreadsheet sendiri</strong><small style="display:block">Pilih Google Sheets kosong atau berformat CatKeu melalui Google Picker.</small></span></label></fieldset><p class="micro">Tidak ada file dibuat saat login. Folder lampiran disiapkan setelah proses penghubungan dikonfirmasi.</p><button class="primary" type="submit">Lanjutkan</button></form>')+'<form method="post" action="/workspace/logout"><button class="danger-outline" type="submit">Keluar</button></form>');
 }
 async function gateway(req,env){
  const url=new URL(req.url),path=url.pathname;
  try{
-  const db=await dbFor(env);
   if(url.origin!==env.APP_ORIGIN||!url.origin.startsWith('https://'))throw failure(403,'Origin tidak valid.');
+  if(path==='/workspace/privacy'&&req.method==='GET')return page(privacyNotice(env.WORKSPACE_SUPPORT_EMAIL,escape));
+  const db=await dbFor(env);
   if(!['GET','HEAD'].includes(req.method)&&req.headers.get('origin')!==url.origin)throw failure(403,'Permintaan lintas situs ditolak.');
   if(path==='/auth/login'&&req.method==='GET')return oauth(env,'login');
   if(path==='/auth/callback'&&req.method==='GET')return callback(req,env,db,url);
@@ -145,7 +147,9 @@ async function gateway(req,env){
    }
    if(path==='/workspace/create'){
     const form=await req.formData();
-    const w=await reserveWorkspace(env,identity(s),form.get('name'),{isLegacyMember:async()=>false,source:String(form.get('source')||'new')}); // preview is an independent ledger; never touches legacy allowlist.
+    const source=form.get('source');
+    if(form.getAll('source').length!==1||!['new','existing'].includes(source))return redirect('/workspace?error=source');
+    const w=await reserveWorkspace(env,identity(s),form.get('name'),{isLegacyMember:async()=>false,source}); // preview is an independent ledger; never touches legacy allowlist.
     // A same-origin POST redirects to a rendered page, not directly to Google.
     // Chromium may block a cross-origin redirect under form-action 'self'.
     return redirect('/workspace');

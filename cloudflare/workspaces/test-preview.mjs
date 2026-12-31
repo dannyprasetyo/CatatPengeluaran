@@ -70,7 +70,7 @@ const selectedTabs=new Map();
 const call=(path,{method='GET',cookie='',body,headers={}}={})=>gateway.fetch(new Request(origin+path,{method,headers:{cookie,origin,'x-catkeu-workspace':selectedTabs.get(cookie)||'',...(body instanceof URLSearchParams?{'content-type':'application/x-www-form-urlencoded'}:body instanceof Uint8Array?{'content-type':'image/jpeg'}:body?{'content-type':'application/json'}:{}),...headers},...(body?{body:body instanceof URLSearchParams||body instanceof Uint8Array?body:JSON.stringify(body)}:{})}),env);
 function cookies(r){return r.headers.getSetCookie().map(x=>x.split(';')[0])}
 async function login(account){const r=await call('/auth/login');const oauth=new URL(r.headers.get('location'));assert.equal(oauth.searchParams.get('scope'),'openid email profile');assert.equal(oauth.searchParams.get('code_challenge_method'),'S256');const f=cookies(r)[0];const cb=await call('/auth/callback?code='+account+'&state='+oauth.searchParams.get('state'),{cookie:f});assert.equal(cb.headers.get('location'),'/workspace');return cookies(cb).find(x=>x.startsWith('__Host-catkeu_workspace_session='))}
-async function beginSetup(cookie,name){const r=await call('/workspace/create',{cookie,method:'POST',body:new URLSearchParams({name})});assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/workspace');const page=await call('/workspace',{cookie});assert.ok((await page.text()).includes('href="/auth/workspace/setup"'));assert.ok(page.headers.get('content-security-policy').includes("form-action 'self'"));return call('/auth/workspace/setup',{cookie})}
+async function beginSetup(cookie,name){const r=await call('/workspace/create',{cookie,method:'POST',body:new URLSearchParams({name,source:'new'})});assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/workspace');const page=await call('/workspace',{cookie});assert.ok((await page.text()).includes('href="/auth/workspace/setup"'));assert.ok(page.headers.get('content-security-policy').includes("form-action 'self'"));return call('/auth/workspace/setup',{cookie})}
 async function setupCallback(r,cookie,account){const u=new URL(r.headers.get('location'));assert.ok(u.searchParams.get('scope').includes('drive.file'));return call('/auth/callback?code='+account+'&state='+u.searchParams.get('state'),{cookie:cookie+'; '+cookies(r)[0]})}
 const a=await login('alice'),b=await login('bob');
 assert.equal((await call('/api/transactions',{cookie:a})).status,401);
@@ -83,6 +83,17 @@ assert.equal((await call('/workspace',{cookie:a})).headers.get('referrer-policy'
 for(const badOrigin of ['null','https://evil.example.test','']){
  assert.equal((await call('/workspace/create',{cookie:a,method:'POST',headers:{origin:badOrigin},body:new URLSearchParams({name:'Blocked'})})).status,403);
 }
+for(const fields of [{name:'No choice'},{name:'Invalid',source:'invalid'}]){
+ const r=await call('/workspace/create',{cookie:a,method:'POST',body:new URLSearchParams(fields)});
+ assert.equal(r.headers.get('location'),'/workspace?error=source');
+}
+const choiceMarkup=await (await call('/workspace',{cookie:a})).text();
+assert.match(choiceMarkup,/type="radio" name="source" value="new" required/);
+assert.match(choiceMarkup,/type="radio" name="source" value="existing" required/);
+assert.doesNotMatch(choiceMarkup,/name="source"[^>]*checked/);
+const notice=await call('/workspace/privacy');assert.equal(notice.status,200);
+const noticeText=await notice.text();assert.match(noticeText,/Limited Use/);assert.match(noticeText,/Kebijakan privasi CatKeu/);
+assert.equal(files.size,0);
 assert.equal(registryStorage.local.prepare('SELECT count(*) AS n FROM workspace_registry').get().n,0);
 const begin=await beginSetup(a,'Alice Private');
 assert.equal(files.size,0);
