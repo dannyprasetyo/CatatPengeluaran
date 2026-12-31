@@ -61,7 +61,7 @@ const makeNode=(tag='',cls='',text='')=>({tag,className:cls,textContent:text,sty
 const field=id=>{if(!fields.has(id))fields.set(id,makeNode());return fields.get(id)};
 const calls=[];
 const privacyStorage=new Map();
-const ctx={localStorage:{getItem:key=>privacyStorage.get(key),setItem:(key,value)=>privacyStorage.set(key,value)},dropdowns:{sync(){}},api:{multiuser:true},userScope:'name:Sissy',$:field,set:(id,v)=>field(id).textContent=v,monthLabel:s=>humanDate(s).split(' ').slice(1).join(' '),
+const ctx={localStorage:{getItem:key=>privacyStorage.get(key),setItem:(key,value)=>privacyStorage.set(key,value)},dropdowns:{sync(){}},api:{multiuser:true},excludedCategories:new Set(),setCategoryExclusionOpen(){},userScope:'name:Sissy',$:field,set:(id,v)=>field(id).textContent=v,monthLabel:s=>humanDate(s).split(' ').slice(1).join(' '),
  colors:Array.from({length:8},(_,i)=>'var(--chart-'+(i+1)+')'),el:makeNode,categoryBadge:name=>makeNode('span','category-badge',name),
  rupiah:n=>'Rp '+n,openCategory:name=>calls.push(name),empty:(id,text)=>field(id).replaceChildren(makeNode('p','empty',text))};
 vm.createContext(ctx);vm.runInContext(chartSource+filterSource,ctx);
@@ -157,7 +157,7 @@ assert.match(freshButton.innerHTML,/M4 13Q16 26 28 13/);
 assert.doesNotMatch(freshButton.innerHTML,/M3 16Q16 0 29 16/);
 assert.match(field('toggleCategoryVisibility').innerHTML,/<svg/);
 assert.match(css,/span\.privacy-eye\{--privacy-glyph:url\("data:image\/svg\+xml,/);
-assert.match(html,/styles\.css\?v=51/);assert.match(html,/app\.js\?v=51/);
+assert.match(html,/styles\.css\?v=53/);assert.match(html,/app\.js\?v=53/);
 const sw=readFileSync(new URL('./sw.js',import.meta.url),'utf8');
-assert.ok(sw.includes('./styles.css?v=51')&&sw.includes('./app.js?v=51'));
+assert.ok(sw.includes('./styles.css?v=53')&&sw.includes('./app.js?v=53'));
 console.log('PASS: visible self-contained SVG replaces legacy spans, both states, old-markup CSS fallback, versioned assets precached.');

@@ -11,7 +11,7 @@ const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes
 const calls=[],messages=[];let confirmResponse=true;
 const ctx={referenceCats:['Kantor','Parkir'],items:[],working:false,historyCategory:'Kantor',ensureWriteSession:()=>true,async load(){ctx.updateCats()},ICON_OPTIONS,defaultCategoryIcon,defaultSubcategoryIcon,isCategoryIcon,$,el:node,set:(id,v)=>$(id).textContent=v,
  api:{me:{role:'admin'},categoryRename:{count:3,pending:false},categoryIcons:[{name:'Kantor',icon:'💼'}],async changeCategory(...args){calls.push(args);return ['Kantor Baru','Parkir']},async changeSubcategory(...args){calls.push(args);this.subcategories[0].icon=args[4];return {subcategories:this.subcategories}}},
- busy(){},refresh(){ctx.updateCats()},toast:m=>messages.push(m),fail:e=>{throw e},confirm:()=>confirmResponse,Option:class{constructor(label,value){this.label=label;this.value=value}},dropdowns:{sync(){}}};
+ renameExcludedCategory(){},busy(){},refresh(){ctx.updateCats()},toast:m=>messages.push(m),fail:e=>{throw e},confirm:()=>confirmResponse,Option:class{constructor(label,value){this.label=label;this.value=value}},dropdowns:{sync(){}}};
 vm.createContext(ctx);vm.runInContext(block,ctx);ctx.updateCats();
 const row=$('categoryList').children[0],actions=row.children[1];
 assert.equal(actions.children[0].textContent,'Edit');assert.equal(actions.children[1].textContent,'Hapus');

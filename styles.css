@@ -891,3 +891,21 @@ dialog.delete-confirmation::backdrop{background:#0008;backdrop-filter:blur(3px)}
 .delete-confirm-actions button{min-height:44px;border-radius:12px;font-size:.94rem;font-weight:700}
 .delete-confirm-submit{background:#b72c42;color:#fff;border:1px solid #b72c42}
 .delete-confirm-submit:hover{background:#a52236}
+
+/* Report-only category exclusions, compact and theme-aware. */
+.category-exclusion-field{display:grid;gap:7px;min-width:0}
+.category-exclusion-field>label{font-size:.82rem;font-weight:600;color:var(--muted)}
+.exclude-category-trigger{display:flex;align-items:center;text-align:left;gap:10px;width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--control);color:var(--text);font-weight:650}
+.exclude-category-trigger span{flex:1;min-width:0;overflow-wrap:anywhere}
+.exclude-category-trigger svg{width:20px;height:20px;flex:0 0 20px;color:var(--accent)}
+.exclude-chevron{transition:transform .16s ease}
+.exclude-category-trigger[aria-expanded="true"] .exclude-chevron{transform:rotate(180deg)}
+.exclude-category-panel{display:grid;gap:9px;background:var(--control);border:1px solid var(--line);border-radius:12px;padding:10px}
+.exclude-category-panel[hidden]{display:none}
+.exclude-category-hint{margin:0;font-size:.76rem;line-height:1.4;color:var(--muted)}
+.exclude-category-options{max-height:min(250px,35dvh);overflow:auto;overscroll-behavior:contain;display:grid;gap:2px}
+.exclude-category-options .exclude-category-option{display:flex;align-items:center;gap:10px;padding:7px 4px;min-height:38px;color:var(--text);font-weight:600;font-size:.86rem;cursor:pointer;margin:0}
+.exclude-category-option input[type="checkbox"]{width:20px;height:20px;min-width:20px;margin:0;accent-color:var(--accent)}
+.exclude-category-name{display:flex;align-items:center;gap:7px;min-width:0;overflow-wrap:anywhere}
+.exclude-category-name .category-badge{width:28px;height:28px;flex:0 0 28px;font-size:1rem}
+.exclude-reset{min-height:39px;font-size:.83rem;width:100%}

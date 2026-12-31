@@ -20,7 +20,7 @@ assert.match(header,/header-sun/);assert.match(header,/header-moon/);
 assert.match(css,/settings-menu-row\{[^}]*min-height:52px/);
 assert.match(css,/\.page \.category-drill-row\{min-height:52px/);
 assert.match(css,/\.page \.panel\{padding:12px/);
-assert.ok(sw.includes('catat-private-v51')&&sw.includes('./appearance.js?v=51'));
+assert.ok(sw.includes('catat-private-v53')&&sw.includes('./appearance.js?v=51'));
 const fake=()=>({hidden:false,dataset:{},attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},addEventListener(k,fn){this.listeners[k]=fn}});
 const mode=fake(),summary=fake(),meta=fake(),root=fake(),radios=['teal','classic','blue'].map(value=>({...fake(),value}));
 const store=new Map([['catat.theme','dark'],['catat.skin','blue']]);
