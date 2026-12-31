@@ -84,7 +84,7 @@ const errorMessages={cancelled:'Login atau izin dibatalkan. Coba kembali.',accou
 // Keep same-origin form POST Origin intact in Chromium; cross-origin referrers remain suppressed.
 // OAuth redirects retain their separate no-referrer policy.
 function page(content,picker=false){
- return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace CatKeu — Preview</title><link rel="stylesheet" href="/styles.css"><script src="/appearance.js"></script><body><main><section class="panel connect"><div class="brand"><img src="/icons/catkeu-launcher-192.png" width="42" height="42" alt=""><div><strong>CatKeu</strong><small>Preview workspace terpisah</small></div></div>'+content+'</section></main></body></html>',{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"+(picker?" https://apis.google.com https://www.gstatic.com; frame-src https://docs.google.com https://drive.google.com https://accounts.google.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.google.com":"")+"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'referrer-policy':'same-origin','x-content-type-options':'nosniff'}});
+ return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace CatKeu — Preview</title><link rel="stylesheet" href="/styles.css"><script src="/appearance.js"></script><body><main><section class="panel connect"><div class="brand"><img src="/icons/catkeu-launcher-192.png" width="42" height="42" alt=""><div><strong>CatKeu</strong><small>Preview workspace terpisah</small></div></div>'+content+'</section></main></body></html>',{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"+(picker?" https://apis.google.com https://www.gstatic.com; frame-src https://docs.google.com https://drive.google.com https://accounts.google.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.google.com":"")+"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'referrer-policy':picker?'strict-origin-when-cross-origin':'same-origin','x-content-type-options':'nosniff'}});
 }
 async function workspacePage(req,env,db,url){
  let s;try{s=await auth(req,db)}catch{return page('<h1>Masuk ke CatKeu</h1><p>Gunakan akun Google sendiri untuk membuat workspace terpisah.</p><a class="primary" href="/auth/login">Masuk dengan Google</a>')}
@@ -128,7 +128,7 @@ async function gateway(req,env){
     if(route==='/picker-config'){
      const appId=String(env.GOOGLE_CLIENT_ID).match(/^([0-9]+)-/)?.[1];
      if(!appId)throw failure(503,'Nomor project Google belum valid.');
-     return json({...await internal(route,{}),developerKey:env.GOOGLE_PICKER_API_KEY,appId});
+     return json({...await internal(route,{}),developerKey:String(env.GOOGLE_PICKER_API_KEY).trim(),appId});
     }
     const {id,link,fingerprint}=body;
     await protectSheet(id,env);checkLink(link,id);

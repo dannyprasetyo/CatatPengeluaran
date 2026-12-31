@@ -12,7 +12,7 @@ function storage(){
   transactionSync(fn){local.exec('BEGIN');try{const x=fn();local.exec('COMMIT');return x}catch(e){local.exec('ROLLBACK');throw e}}};
 }
 const registryStorage=storage(),tenants=new Map(),tenantStorage=new Map();
-const env={WORKSPACE_PREVIEW:'1',WORKSPACE_REGISTRY_DB:createSqlAdapter(registryStorage),WORKSPACE_ENCRYPTION_KEY:Buffer.alloc(32,7).toString('base64'),GOOGLE_CLIENT_ID:'123456-test-client',GOOGLE_PICKER_API_KEY:'test-picker-key',GOOGLE_CLIENT_SECRET:'test-client-secret',APP_ORIGIN:origin,ASSETS:{fetch:async()=>new Response('<html><head></head><body>preview shell</body></html>')},WORKSPACE_TENANTS:{idFromName:id=>id,get(id){if(!tenants.has(id)){const s=storage();tenantStorage.set(id,s);tenants.set(id,new WorkspaceTenant({storage:s},env))}return tenants.get(id)}}};
+const env={WORKSPACE_PREVIEW:'1',WORKSPACE_REGISTRY_DB:createSqlAdapter(registryStorage),WORKSPACE_ENCRYPTION_KEY:Buffer.alloc(32,7).toString('base64'),GOOGLE_CLIENT_ID:'123456-test-client',GOOGLE_PICKER_API_KEY:'  test-picker-key  ',GOOGLE_CLIENT_SECRET:'test-client-secret',APP_ORIGIN:origin,ASSETS:{fetch:async()=>new Response('<html><head></head><body>preview shell</body></html>')},WORKSPACE_TENANTS:{idFromName:id=>id,get(id){if(!tenants.has(id)){const s=storage();tenantStorage.set(id,s);tenants.set(id,new WorkspaceTenant({storage:s},env))}return tenants.get(id)}}};
 const users={dave:{sub:'dave',email:'dave@example.test',email_verified:true,name:'Dave'},eve:{sub:'eve',email:'eve@example.test',email_verified:true,name:'Eve'},alice:{sub:'alice',email:'alice@example.test',email_verified:true,name:'Alice 李'},bob:{sub:'bob',email:'bob@example.test',email_verified:true,name:'Bob'},carol:{sub:'carol',email:'carol@example.test',email_verified:true,name:'Carol'},recycled:{sub:'other-alice',email:'alice@example.test',email_verified:true,name:'Other Alice'}};
 const files=new Map(),sheets=new Map(),media=new Map(),writes=[];let fileCounter=0,loseCreate=false;
 const j=(v,status=200)=>Response.json(v,{status});
@@ -151,7 +151,9 @@ async function existingStart(cookie,account){
  const before=files.size,cb=await setupCallback(await call('/auth/workspace/setup',{cookie}),cookie,account);
  assert.equal(cb.headers.get('location'),'/workspace/picker');
  assert.equal(files.size,before);
- assert.ok((await (await call('/workspace/picker',{cookie})).text()).includes('Pilih dari Google Drive'));
+ const pickerPage=await call('/workspace/picker',{cookie});
+ assert.equal(pickerPage.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
+ assert.ok((await pickerPage.text()).includes('Pilih dari Google Drive'));
 }
 await existingStart(d,'dave');await existingStart(e,'eve');
 const dr=registryStorage.local.prepare('SELECT * FROM workspace_registry WHERE owner_sub=?').get('dave');
@@ -165,7 +167,9 @@ seed(badId,'dave',[['existing incompatible data']],0,[]);
 seed(blankId,'eve',[],0,[]);
 const validate=(cookie,id,link='')=>call('/workspace/validate-sheet',{cookie,method:'POST',body:{id,link}});
 const attach=(cookie,id,fingerprint,confirmed=true)=>call('/workspace/attach-sheet',{cookie,method:'POST',body:{id,fingerprint,confirmed}});
-assert.equal((await call('/workspace/picker-config',{cookie:d,method:'POST',body:{}})).status,200);
+const pickerConfig=await call('/workspace/picker-config',{cookie:d,method:'POST',body:{}});
+assert.equal(pickerConfig.status,200);
+assert.equal((await pickerConfig.json()).developerKey,'test-picker-key');
 const before=files.size,writesBefore=writes.length;
 assert.equal((await validate(d,badId)).status,409);
 assert.equal((await validate(d,blankId)).status,403);
