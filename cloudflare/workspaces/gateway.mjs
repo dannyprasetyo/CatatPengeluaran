@@ -18,6 +18,7 @@ async function dbFor(env){
  if(!schemas.has(db)){
   await db.batch([
    db.prepare('CREATE TABLE IF NOT EXISTS workspace_sessions (id TEXT PRIMARY KEY, subject TEXT NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, workspace_id TEXT, expires_at INTEGER NOT NULL)'),
+   db.prepare('CREATE TABLE IF NOT EXISTS workspace_delete_challenges (session_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, expires_at INTEGER NOT NULL)'),
    db.prepare('CREATE TABLE IF NOT EXISTS workspace_invites (workspace_id TEXT NOT NULL, email TEXT NOT NULL, PRIMARY KEY(workspace_id,email))'),
   ]);schemas.add(db);
  }
@@ -31,7 +32,7 @@ async function auth(req,db){
  if(!row||row.expires_at<=Date.now())throw failure(401,'Sesi telah berakhir.');
  return row;
 }
-const ownerWorkspace=(db,s)=>db.prepare('SELECT * FROM workspace_registry WHERE owner_sub=?').bind(s.subject).first();
+const ownerWorkspace=(db,s)=>db.prepare('SELECT w.*, EXISTS(SELECT 1 FROM workspace_closing WHERE workspace_id=w.id) AS closing FROM workspace_registry w WHERE owner_sub=?').bind(s.subject).first();
 function tenant(env,id){
  if(!UUID.test(id||''))throw failure(404,'Workspace tidak ditemukan.');
  return env.WORKSPACE_TENANTS.get(env.WORKSPACE_TENANTS.idFromName(id));
@@ -41,13 +42,13 @@ async function membership(env,id,s){
  if(!r.ok)return null;return r.json();
 }
 async function canSelect(env,db,id,s){
- const w=await db.prepare("SELECT id,name,owner_sub FROM workspace_registry WHERE id=? AND state='ready'").bind(id).first();
+ const w=await db.prepare("SELECT id,name,owner_sub FROM workspace_registry WHERE id=? AND state='ready' AND NOT EXISTS(SELECT 1 FROM workspace_closing WHERE workspace_id=workspace_registry.id)").bind(id).first();
  if(!w)return null;
  if(w.owner_sub!==s.subject&&!await db.prepare('SELECT workspace_id FROM workspace_invites WHERE workspace_id=? AND email=?').bind(id,s.email).first())return null;
  const access=await membership(env,id,s);
  return access?{...w,role:access.role}:null;
 }
-async function select(db,s,id){await db.prepare('UPDATE workspace_sessions SET workspace_id=? WHERE id=?').bind(id,s.id).run()}
+async function select(db,s,id){await db.prepare("UPDATE workspace_sessions SET workspace_id=? WHERE id=? AND EXISTS(SELECT 1 FROM workspace_registry WHERE id=? AND state='ready' AND NOT EXISTS(SELECT 1 FROM workspace_closing WHERE workspace_id=workspace_registry.id))").bind(id,s.id,id).run()}
 function oauth(env,mode,s=null,workspaceId=''){
  const state=random(),verifier=random();
  return digest(verifier).then(challenge=>{
@@ -58,19 +59,24 @@ function oauth(env,mode,s=null,workspaceId=''){
 }
 async function callback(req,env,db,url){
  const clear=cookie(FLOW,'',0),[state,verifier,mode,sid,id]=getCookie(req,FLOW).split('.');
- if(!NONCE.test(state||'')||!NONCE.test(verifier||'')||url.searchParams.get('state')!==state||!url.searchParams.get('code')||url.searchParams.has('error')||!['login','setup'].includes(mode))return redirect('/workspace?error=cancelled',[clear]);
+ if(!NONCE.test(state||'')||!NONCE.test(verifier||'')||url.searchParams.get('state')!==state||!url.searchParams.get('code')||url.searchParams.has('error')||!['login','setup','delete'].includes(mode))return redirect('/workspace?error=cancelled',[clear]);
  try{
-  const current=mode==='setup'?await auth(req,db):null;
+  const current=mode!=='login'?await auth(req,db):null;
   if(current&&(sid!==current.id||!UUID.test(id)))throw failure(401,'Sesi pengaturan berubah.');
   const t=await tokenRequest(env,{code:url.searchParams.get('code'),code_verifier:verifier,redirect_uri:env.APP_ORIGIN+'/auth/callback',grant_type:'authorization_code'});
   const who=await userInfo(t.access_token);
   if(mode==='login'){
    const token=random(),key=await digest(token);
-   await db.batch([db.prepare('DELETE FROM workspace_sessions WHERE expires_at<=?').bind(Date.now()),db.prepare('INSERT INTO workspace_sessions (id,subject,email,name,expires_at) VALUES (?,?,?,?,?)').bind(key,who.sub,who.email,who.name,Date.now()+AGE*1000)]);
+   await db.batch([db.prepare('DELETE FROM workspace_delete_challenges WHERE expires_at<=?').bind(Date.now()),db.prepare('DELETE FROM workspace_sessions WHERE expires_at<=?').bind(Date.now()),db.prepare('INSERT INTO workspace_sessions (id,subject,email,name,expires_at) VALUES (?,?,?,?,?)').bind(key,who.sub,who.email,who.name,Date.now()+AGE*1000)]);
    return redirect('/workspace',[clear,cookie(SESSION,token,AGE)]);
   }
   if(who.sub!==current.subject||who.email!==current.email)throw failure(403,'Pilih akun Google pemilik yang sama.');
   const w=await ownerWorkspace(db,current);if(!w||w.id!==id)throw failure(404,'Workspace tidak ditemukan.');
+  if(mode==='delete'){
+   await db.prepare('INSERT INTO workspace_delete_challenges (session_id,workspace_id,expires_at) VALUES (?,?,?) ON CONFLICT(session_id) DO UPDATE SET workspace_id=excluded.workspace_id,expires_at=excluded.expires_at').bind(current.id,id,Date.now()+5*60*1000).run();
+   return redirect('/workspace/delete',[clear]);
+  }
+  if(w.closing)throw failure(409,'Workspace sedang ditutup.');
   const source=await workspaceSource(env,id),prepare=source==='existing'&&w.state==='pending';
   const resourceResponse=await tenant(env,id).fetch(new Request('https://workspace.internal/'+(prepare?'prepare-existing':'provision'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspace:{id:w.id,name:w.name,owner_sub:w.owner_sub,source},identity:who,tokens:t})}));
   if(!resourceResponse.ok)return redirect('/workspace?error=provision',[clear]);
@@ -94,7 +100,52 @@ async function workspacePage(req,env,db,url){
  for(const id of candidates){const w=await canSelect(env,db,id,s);if(w)available.push(w)}
  const choices=available.map(w=>'<form method="post" action="/workspace/select"><input type="hidden" name="id" value="'+escape(w.id)+'"><button class="secondary" type="submit">'+escape(w.name)+' · '+(w.role==='admin'?'Pemilik':'Anggota')+'</button></form>').join('');
  const message=errorMessages[url.searchParams.get('error')];
- return page('<h1>Workspace</h1><p>'+escape(s.name)+' · '+escape(s.email)+'</p>'+(message?'<p role="alert">'+escape(message)+'</p>':'')+choices+(own?'<a class="primary" href="/auth/workspace/setup">'+(own.state==='pending'?'Lanjutkan pembuatan workspace':'Hubungkan ulang Drive pribadi')+'</a>':'<form method="post" action="/workspace/create"><label>Nama workspace<input name="name" maxlength="80" required placeholder="Keuangan pribadi"></label><fieldset style="border:0;padding:0;margin:12px 0;min-width:0"><legend style="font-weight:700;margin-bottom:8px">Pilih sumber data</legend><label style="display:flex;align-items:center;gap:12px;border:1px solid currentColor;border-radius:12px;padding:12px;margin-bottom:8px"><input style="width:20px;height:20px;flex:none;margin:0" type="radio" name="source" value="new" required><span><strong>Buat spreadsheet baru</strong><small style="display:block">CatKeu menyiapkan file di Drive Anda setelah Anda memberi izin.</small></span></label><label style="display:flex;align-items:center;gap:12px;border:1px solid currentColor;border-radius:12px;padding:12px"><input style="width:20px;height:20px;flex:none;margin:0" type="radio" name="source" value="existing" required><span><strong>Hubungkan spreadsheet sendiri</strong><small style="display:block">Pilih Google Sheets kosong atau berformat CatKeu melalui Google Picker.</small></span></label></fieldset><p class="micro">Tidak ada file dibuat saat login. Folder lampiran disiapkan setelah proses penghubungan dikonfirmasi.</p><button class="primary" type="submit">Lanjutkan</button></form>')+'<form method="post" action="/workspace/logout"><button class="danger-outline" type="submit">Keluar</button></form>');
+ return page('<h1>Workspace</h1><p>'+escape(s.name)+' · '+escape(s.email)+'</p>'+(message?'<p role="alert">'+escape(message)+'</p>':'')+choices+(own?.closing?'<p role="alert">Workspace sedang dalam penghapusan. Lanjutkan dari menu di bawah.</p>':own?'<a class="primary" href="/auth/workspace/setup">'+(own.state==='pending'?'Lanjutkan pembuatan workspace':'Hubungkan ulang Drive pribadi')+'</a>':'<form method="post" action="/workspace/create"><label>Nama workspace<input name="name" maxlength="80" required placeholder="Keuangan pribadi"></label><fieldset style="border:0;padding:0;margin:12px 0;min-width:0"><legend style="font-weight:700;margin-bottom:8px">Pilih sumber data</legend><label style="display:flex;align-items:center;gap:12px;border:1px solid currentColor;border-radius:12px;padding:12px;margin-bottom:8px"><input style="width:20px;height:20px;flex:none;margin:0" type="radio" name="source" value="new" required><span><strong>Buat spreadsheet baru</strong><small style="display:block">CatKeu menyiapkan file di Drive Anda setelah Anda memberi izin.</small></span></label><label style="display:flex;align-items:center;gap:12px;border:1px solid currentColor;border-radius:12px;padding:12px"><input style="width:20px;height:20px;flex:none;margin:0" type="radio" name="source" value="existing" required><span><strong>Hubungkan spreadsheet sendiri</strong><small style="display:block">Pilih Google Sheets kosong atau berformat CatKeu melalui Google Picker.</small></span></label></fieldset><p class="micro">Tidak ada file dibuat saat login. Folder lampiran disiapkan setelah proses penghubungan dikonfirmasi.</p><button class="primary" type="submit">Lanjutkan</button></form>')+(own?'<a class="danger-outline" href="/workspace/delete">Hapus workspace pribadi</a>':'')+'<form method="post" action="/workspace/logout"><button class="danger-outline" type="submit">Keluar</button></form>');
+}
+// The delete flow is owner-only, bound to a fresh Google identity check and
+// a single-use session challenge. Never accepts a tenant identifier as authority.
+async function deletePage(req,db){
+ const s=await auth(req,db),w=await ownerWorkspace(db,s);
+ if(!w)return redirect('/workspace');
+ const proof=await db.prepare('SELECT * FROM workspace_delete_challenges WHERE session_id=? AND workspace_id=? AND expires_at>?').bind(s.id,w.id,Date.now()).first();
+ return page('<h1>Hapus workspace pribadi</h1><p><strong>'+escape(w.name)+'</strong></p><p>Transaksi dan foto yang sudah tersimpan di Google Drive tetap ada. Salinan server, pengaturan kategori, hubungan lampiran, anggota, dan koneksi Google workspace ini akan dihapus. Tindakan ini tidak dapat dibatalkan. Workspace lain tidak dihapus.</p><p>Selesaikan penyimpanan, unggah foto, sinkronisasi dan konflik sebelum melanjutkan. Anda akan keluar dari semua sesi CatKeu Multi-Workspace.</p>'+(proof?'<form method="post" action="/workspace/delete"><input type="hidden" name="id" value="'+escape(w.id)+'"><label>Ketik HAPUS untuk konfirmasi<input name="confirm" required pattern="HAPUS" autocomplete="off" placeholder="HAPUS"></label><button type="submit" class="danger-outline">Hapus data server workspace</button></form>':'<a class="primary" href="/auth/workspace/delete">Verifikasi akun Google</a>')+'<a class="secondary" href="/workspace">Kembali</a>');
+}
+async function deleteWorkspace(req,env,db,s){
+ const w=await ownerWorkspace(db,s),form=await req.formData();
+ if(!w||form.get('id')!==w.id||form.get('confirm')!=='HAPUS')throw failure(400,'Konfirmasi workspace tidak valid.');
+ const proof=await db.prepare('DELETE FROM workspace_delete_challenges WHERE session_id=? AND workspace_id=? AND expires_at>? RETURNING session_id').bind(s.id,w.id,Date.now()).first();
+ if(!proof)return redirect('/workspace/delete');
+ const attempt=random(),now=Date.now();
+ // A second verified request cannot reuse an active deletion attempt.
+ // An interrupted attempt can be reclaimed after ten minutes, still closed.
+ await db.prepare('INSERT INTO workspace_closing (workspace_id,attempt,started_at) SELECT id,?,? FROM workspace_registry WHERE id=? AND owner_sub=? ON CONFLICT(workspace_id) DO UPDATE SET attempt=excluded.attempt,started_at=excluded.started_at WHERE workspace_closing.started_at<=?').bind(attempt,now,w.id,s.subject,now-600000).run();
+ const lock=await db.prepare('SELECT attempt FROM workspace_closing WHERE workspace_id=?').bind(w.id).first();
+ if(lock?.attempt!==attempt)return page('<h1>Penghapusan sedang diproses</h1><p>Jika proses terputus, coba lagi setelah 10 menit. Workspace tetap terkunci sampai penghapusan selesai.</p><a class="secondary" href="/workspace">Kembali</a>');
+ const r=await tenant(env,w.id).fetch(new Request('https://workspace.internal/purge',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:w.id,attempt:lock.attempt,identity:identity(s)})}));
+ const result=await r.json();
+ // Only an explicit pre-erasure block allows unlocking. Unknown failure
+ // remains fail-closed; the owner can retry the verified deletion.
+ if(r.status===409&&result.blocked===true){
+  await db.prepare('DELETE FROM workspace_closing WHERE workspace_id=? AND attempt=?').bind(w.id,lock.attempt).run();
+  return page('<h1>Penghapusan belum dilakukan</h1><p>'+escape(result.error)+'</p><a class="secondary" href="/workspace">Kembali dan sinkronkan</a>');
+ }
+ if(!r.ok||result.purged!==true)throw failure(503,'Penghapusan belum selesai. Buka workspace dan verifikasi untuk mencoba ulang.');
+ // Every cleanup query is bound to the active attempt, in one atomic batch.
+ const active=' AND EXISTS(SELECT 1 FROM workspace_closing WHERE workspace_id=? AND attempt=?)';
+ const bound=(sql,...args)=>db.prepare(sql+active).bind(...args,w.id,attempt);
+ const cleanup=await db.batch([
+  bound('DELETE FROM workspace_delete_challenges WHERE (workspace_id=? OR session_id IN (SELECT id FROM workspace_sessions WHERE subject=?))',w.id,s.subject),
+  bound('DELETE FROM workspace_invites WHERE workspace_id=?',w.id),
+  bound('DELETE FROM workspace_members WHERE workspace_id=?',w.id),
+  bound('DELETE FROM workspace_setup_choices WHERE workspace_id=?',w.id),
+  bound('UPDATE workspace_sessions SET workspace_id=NULL WHERE workspace_id=?',w.id),
+  bound('DELETE FROM workspace_sessions WHERE subject=?',s.subject),
+  bound('DELETE FROM workspace_registry WHERE id=? AND owner_sub=?',w.id,s.subject),
+  db.prepare('DELETE FROM workspace_closing WHERE workspace_id=? AND attempt=?').bind(w.id,attempt)
+ ]);
+ if(cleanup.at(-1)?.meta?.changes!==1)throw failure(409,'Status penghapusan berubah. Periksa kembali workspace.');
+ const response=page('<h1>Workspace telah dihapus</h1><p>Data server workspace dan koneksi lokal sudah dihapus. Spreadsheet dan foto yang ada di Google Drive tidak dihapus. Anda dapat mencabut izin CatKeu di <a href="https://myaccount.google.com/connections">akun Google</a>. Jika Anda login kembali, pilihan pembuatan workspace akan tersedia.</p><a class="secondary" href="/workspace">Kembali ke CatKeu</a>');
+ response.headers.append('set-cookie',cookie(SESSION,'',0));response.headers.append('set-cookie',cookie(FLOW,'',0));return response;
 }
 async function gateway(req,env){
  const url=new URL(req.url),path=url.pathname;
@@ -106,21 +157,28 @@ async function gateway(req,env){
   if(path==='/auth/login'&&req.method==='GET')return oauth(env,'login');
   if(path==='/auth/callback'&&req.method==='GET')return callback(req,env,db,url);
   if(path==='/workspace'&&req.method==='GET')return workspacePage(req,env,db,url);
+  if(path==='/workspace/delete'&&req.method==='GET')return await deletePage(req,db);
+  if(path==='/auth/workspace/delete'&&req.method==='GET'){
+   const s=await auth(req,db),w=await ownerWorkspace(db,s);
+   if(!w)throw failure(404,'Workspace pribadi tidak ditemukan.');
+   return oauth(env,'delete',s,w.id);
+  }
   if(['/auth/logout','/workspace/logout'].includes(path)&&req.method==='POST'){
-   try{const s=await auth(req,db);await db.prepare('DELETE FROM workspace_sessions WHERE id=?').bind(s.id).run()}catch{}
+   try{const s=await auth(req,db);await db.batch([db.prepare('DELETE FROM workspace_delete_challenges WHERE session_id=?').bind(s.id),db.prepare('DELETE FROM workspace_sessions WHERE id=?').bind(s.id)])}catch{}
    return path.startsWith('/workspace')?redirect('/workspace',[cookie(SESSION,'',0)]):Response.json({ok:true},{headers:{'set-cookie':cookie(SESSION,'',0),'cache-control':'no-store'}});
   }
   if(path==='/workspace/picker'&&req.method==='GET'){
    const s=await auth(req,db),w=await ownerWorkspace(db,s);
-   if(!w||w.state!=='pending'||await workspaceSource(env,w.id)!=='existing')return redirect('/workspace');
+   if(!w||w.closing||w.state!=='pending'||await workspaceSource(env,w.id)!=='existing')return redirect('/workspace');
    if(!env.GOOGLE_PICKER_API_KEY)return page('<h1>Hubungkan spreadsheet</h1><p>Google Picker belum dikonfigurasi oleh pengelola preview. Belum ada spreadsheet yang diubah.</p><a class="secondary" href="/workspace">Kembali</a>');
    return page('<h1>Hubungkan spreadsheet</h1><p>Pilih Google Sheets milik Anda. Tautan saja tidak memberikan izin akses.</p><label>Tautan Google Sheets (opsional)<input id="sheetLink" type="url" placeholder="https://docs.google.com/spreadsheets/d/..."></label><button id="pickSheet" class="primary">Pilih dari Google Drive</button><p id="pickerStatus" role="status" aria-live="polite"></p><section id="sheetPlan" hidden><h2 id="sheetTitle"></h2><p id="sheetDetails"></p><button class="primary" id="confirmSheet">Hubungkan spreadsheet</button></section><a class="secondary" href="/workspace">Kembali</a><script src="https://apis.google.com/js/api.js"></script><script src="/workspace-picker.js"></script>',true);
   }
   if(path.startsWith('/workspace/')&&req.method==='POST'){
    const s=await auth(req,db);
+   if(path==='/workspace/delete')return await deleteWorkspace(req,env,db,s);
    if(['/workspace/picker-config','/workspace/validate-sheet','/workspace/attach-sheet'].includes(path)){
     const w=await ownerWorkspace(db,s);
-    if(!w||w.state!=='pending'||await workspaceSource(env,w.id)!=='existing')throw failure(403,'Pengaturan spreadsheet tidak tersedia.');
+    if(!w||w.closing||w.state!=='pending'||await workspaceSource(env,w.id)!=='existing')throw failure(403,'Pengaturan spreadsheet tidak tersedia.');
     if(!env.GOOGLE_PICKER_API_KEY)throw failure(503,'Google Picker belum dikonfigurasi.');
     const body=await req.json(),who=identity(s),route=path.slice('/workspace'.length);
     const internal=async (p,data)=>{
@@ -165,14 +223,14 @@ async function gateway(req,env){
   }
   if(path==='/auth/workspace/setup'&&req.method==='GET'){
    const s=await auth(req,db),w=await ownerWorkspace(db,s);
-   if(!w)throw failure(404,'Workspace pribadi belum dibuat.');
+   if(!w||w.closing)throw failure(404,'Workspace pribadi belum tersedia.');
    // Only authenticating the owner and issuing an OAuth challenge; no files
    // are created without same-account verification and explicit Drive consent.
    return oauth(env,'setup',s,w.id);
   }
   if(path==='/auth/drive/login'&&req.method==='GET'){
    const s=await auth(req,db),w=await ownerWorkspace(db,s);
-   if(!w||w.id!==s.workspace_id)throw failure(403,'Hanya pemilik yang dapat menghubungkan Drive.');return oauth(env,'setup',s,w.id);
+   if(!w||w.closing||w.id!==s.workspace_id)throw failure(403,'Hanya pemilik yang dapat menghubungkan Drive.');return oauth(env,'setup',s,w.id);
   }
   if(path.startsWith('/api/')){
    const s=await auth(req,db);if(!s.workspace_id)throw failure(401,'Pilih atau buat workspace terlebih dahulu.');
@@ -186,7 +244,7 @@ async function gateway(req,env){
     // The tenant performs the authorization and mutation. The registry is only
     // an invitation discovery index; the tenant checks actual membership on every API.
     const data=await response.clone().json(),users=(data.users||[]).filter(u=>u.role==='member'&&u.active===1);
-    await db.batch([db.prepare('DELETE FROM workspace_invites WHERE workspace_id=?').bind(s.workspace_id),...users.map(u=>db.prepare('INSERT INTO workspace_invites (workspace_id,email) VALUES (?,?)').bind(s.workspace_id,u.email))]);
+    await db.batch([db.prepare('DELETE FROM workspace_invites WHERE workspace_id=?').bind(s.workspace_id),...users.map(u=>db.prepare('INSERT INTO workspace_invites (workspace_id,email) SELECT id,? FROM workspace_registry WHERE id=? AND NOT EXISTS(SELECT 1 FROM workspace_closing WHERE workspace_id=workspace_registry.id)').bind(u.email,s.workspace_id))]);
    }
    return response;
   }

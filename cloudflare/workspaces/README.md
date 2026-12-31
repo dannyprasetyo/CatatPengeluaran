@@ -51,3 +51,31 @@ before attachment; a failed activation can be retried with the same sheet.
 An activated workspace cannot be rebound to a different spreadsheet.
 The original ledger is blocked, and additional protected ID can be supplied
 as `WORKSPACE_PROTECTED_SHEET_ID` (never the production SPREADSHEET_ID binding).
+
+
+### Personal workspace deletion (preview only)
+
+Owner: Workspace → Hapus workspace pribadi → Verifikasi akun Google → type HAPUS.
+A fresh, single-use five-minute proof is required, tied to the current session and
+the owner's workspace. A workspace ID sent by the client is not authority. Pending
+or conflicting transactions, pending attachments and incomplete receipt photo links
+block deletion. The registry closes the workspace before the serialized tenant purge,
+which erases its active SQL and KV storage, including encrypted tokens, and stops
+the alarm. The registry removes the workspace, invites, owner membership, setup
+choice, deletion proof, and owner sessions, clearing other sessions' selection.
+No Google API deletion or mutation is performed; Google files remain. Category and
+attachment links previously stored only on the server are no longer available.
+Other workspaces' data are not deleted. Google grants may still appear in the
+account's connection list; the owner may revoke them independently.
+
+If the request fails after locking, the owner may retry with fresh verification
+after ten minutes. Access remains closed; never manually remove a closing lock
+after an ambiguous failure. The retry will recheck ownership, repeat the tenant
+purge if necessary, then remove the registry records. Do not use an existing
+production ledger for a live destructive test; use a disposable test account and
+copy of a spreadsheet. Verify synced Drive rows/photos unchanged, owner sessions
+invalid, other workspaces still accessible, and deleted workspace unable to
+resurrect from an old setup flow. Platform backups/PITR are governed by the
+provider's retention rules: this is application-level active-data deletion, not
+a claim of immediate physical backup erasure. Requests involving records in
+someone else's workspace need operator review after public contact is configured.

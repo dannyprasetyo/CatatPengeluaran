@@ -7,7 +7,7 @@ import {serial,HEADERS} from '../../model.js';
 const origin='https://preview.example.test';
 function storage(){
  const local=new DatabaseSync(':memory:'),kv=new Map();let alarm=null;
- return {kv,local,async get(k){return kv.get(k)},async put(k,v){kv.set(k,structuredClone(v))},async delete(k){kv.delete(k)},async getAlarm(){return alarm},async setAlarm(v){alarm=v},
+ return {kv,local,async get(k){return kv.get(k)},async put(k,v){kv.set(k,structuredClone(v))},async delete(k){kv.delete(k)},async getAlarm(){return alarm},async setAlarm(v){alarm=v},async deleteAlarm(){alarm=null},async deleteAll(){kv.clear();alarm=null;for(const t of local.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all())local.exec('DROP TABLE "'+t.name.replaceAll('"','""')+'"') },
   sql:{exec(query,...bindings){const stmt=local.prepare(query);const result=stmt.columns().length?stmt.all(...bindings):[...(stmt.run(...bindings),[])];return {toArray:()=>result,one:()=>result[0]}}},
   transactionSync(fn){local.exec('BEGIN');try{const x=fn();local.exec('COMMIT');return x}catch(e){local.exec('ROLLBACK');throw e}}};
 }
@@ -204,3 +204,67 @@ assert.equal((await attach(e,blankId,ep.fingerprint)).status,200);
 assert.equal(sheets.get(blankId).width,9);
 assert.equal(files.size,before+2);
 console.log('PASS: existing sheet selection, no premature writes, cross-account and link mismatch rejection, incompatible data preserved, stale confirmation blocked, existing rows preserved, reconnect idempotent, empty sheet initialization.');
+
+
+// Owner-only deletion; fresh Google identity, exact confirmation, no Drive mutation.
+const deleteForm=(cookie,w,confirm='HAPUS',headers={})=>call('/workspace/delete',{cookie,method:'POST',body:new URLSearchParams({id:w.id,confirm}),headers});
+async function verifyDelete(cookie,account){
+ const start=await call('/auth/workspace/delete',{cookie});
+ assert.equal(start.status,303);
+ const u=new URL(start.headers.get('location'));assert.equal(u.searchParams.get('scope'),'openid email profile');
+ return call('/auth/callback?code='+account+'&state='+u.searchParams.get('state'),{cookie:cookie+'; '+cookies(start)[0]});
+}
+assert.equal((await deleteForm(b,wa)).status,400);
+assert.equal((await deleteForm(a,wa,'not-confirmed')).status,400);
+assert.equal((await deleteForm(a,wa,'HAPUS',{origin:'https://evil.example.test'})).status,403);
+assert.equal((await deleteForm(a,wa)).headers.get('location'),'/workspace/delete'); // no fresh verification
+assert.equal((await verifyDelete(a,'bob')).headers.get('location'),'/workspace?error=account');
+assert.equal((await verifyDelete(a,'alice')).headers.get('location'),'/workspace/delete');
+const pendingId=crypto.randomUUID();assert.equal((await call('/api/transactions',{cookie:a,method:'POST',body:{id:pendingId,values:tx}})).status,200);
+const refused=await deleteForm(a,wa);assert.match(await refused.text(),/belum dilakukan/);
+assert.equal((await get(a)).rows.length,2);
+assert.equal((await deleteForm(a,wa)).headers.get('location'),'/workspace/delete'); // challenge consumed
+assert.equal((await call('/api/staging/sync',{cookie:a,method:'POST'})).status,200);
+assert.equal((await verifyDelete(a,'alice')).headers.get('location'),'/workspace/delete');
+registryStorage.local.prepare('UPDATE workspace_delete_challenges SET expires_at=0 WHERE workspace_id=?').run(wa.id);
+assert.equal((await deleteForm(a,wa)).headers.get('location'),'/workspace/delete');
+const pendingPhoto=crypto.randomUUID();
+aStorage.local.prepare("INSERT INTO catkeu_attachments (id,tx_id,drive_id,state,created) VALUES (?,?,?,'pending',?)").run(pendingPhoto,id,'pending-photo-resource',Date.now());
+assert.equal((await verifyDelete(a,'alice')).headers.get('location'),'/workspace/delete');
+assert.match(await (await deleteForm(a,wa)).text(),/lampiran yang belum selesai/);
+aStorage.local.prepare('DELETE FROM catkeu_attachments WHERE id=?').run(pendingPhoto);
+const oldSetup=await call('/auth/workspace/setup',{cookie:a});
+assert.equal((await verifyDelete(a,'alice')).headers.get('location'),'/workspace/delete');
+const preserved=structuredClone(sheets.get(wa.spreadsheet_id)),fileCount=files.size,writeCount=writes.length;
+const done=await deleteForm(a,wa);assert.match(await done.text(),/Workspace telah dihapus/);
+assert.equal((await call('/api/transactions',{cookie:a})).status,401);
+assert.equal(registryStorage.local.prepare('SELECT count(*) AS n FROM workspace_registry WHERE id=?').get(wa.id).n,0);
+assert.equal(registryStorage.local.prepare('SELECT count(*) AS n FROM workspace_sessions WHERE subject=?').get('alice').n,0);
+for(const table of ['workspace_closing','workspace_invites','workspace_members','workspace_setup_choices','workspace_delete_challenges'])assert.equal(registryStorage.local.prepare('SELECT count(*) AS n FROM '+table+' WHERE workspace_id=?').get(wa.id).n,0);
+assert.equal(aStorage.kv.size,0);assert.equal(await aStorage.getAlarm(),null);
+assert.equal(aStorage.local.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().n,0);
+assert.deepEqual(sheets.get(wa.spreadsheet_id),preserved);assert.equal(files.size,fileCount);assert.equal(writes.length,writeCount);
+assert.equal((await call('/api/transactions',{cookie:b})).status,200);
+assert.equal((await call('/api/transactions',{cookie:c})).status,401); // shared session selection cleared
+const stale=await tenants.get(wa.id).fetch(new Request('https://workspace.internal/provision',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspace:{id:wa.id,name:wa.name,owner_sub:'alice',source:'new'},identity:users.alice,tokens:{access_token:'access-alice',refresh_token:'refresh-alice',expires_in:3600,scope:'openid email profile https://www.googleapis.com/auth/drive.file'}})}));
+assert.equal(stale.status,409);assert.equal(aStorage.kv.size,0);assert.equal(files.size,fileCount);
+assert.equal((await setupCallback(oldSetup,a,'alice')).headers.get('location'),'/workspace?error=provision');
+const anew=await login('alice');assert.match(await (await call('/workspace',{cookie:anew})).text(),/Pilih sumber data/);
+console.log('PASS: fresh owner verification, confirmation, CSRF, single-use challenge, pending-data guard, SQL/KV/token/session removal, preserved Google files, other workspace unaffected, stale provisioning denied.');
+
+// Lost response after a completed purge: workspace remains inaccessible and can
+// be reclaimed only after the retry delay, without recreating or touching files.
+const we=registryStorage.local.prepare('SELECT * FROM workspace_registry WHERE owner_sub=?').get('eve');
+selectedTabs.set(e,we.id);const et=tenants.get(we.id),efetch=et.fetch.bind(et);
+et.fetch=async req=>{const v=await efetch(req);if(new URL(req.url).pathname==='/purge'&&v.ok)throw Error('simulated lost purge response');return v};
+assert.equal((await verifyDelete(e,'eve')).headers.get('location'),'/workspace/delete');
+assert.equal((await deleteForm(e,we)).status,503);
+assert.equal((await call('/api/transactions',{cookie:e})).status,403);
+assert.equal((await call('/auth/workspace/setup',{cookie:e})).status,404);
+assert.equal((await verifyDelete(e,'eve')).headers.get('location'),'/workspace/delete');
+assert.match(await (await deleteForm(e,we)).text(),/sedang diproses/);
+et.fetch=efetch;registryStorage.local.prepare('UPDATE workspace_closing SET started_at=0 WHERE workspace_id=?').run(we.id);
+assert.equal((await verifyDelete(e,'eve')).headers.get('location'),'/workspace/delete');
+assert.match(await (await deleteForm(e,we)).text(),/Workspace telah dihapus/);
+assert.equal(files.size,fileCount);assert.equal(writes.length,writeCount);
+console.log('PASS: expired proof and pending attachment refused; interrupted deletion stays closed and retries safely after delay.');

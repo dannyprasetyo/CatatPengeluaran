@@ -1,4 +1,5 @@
 import {dispatch} from '../worker.mjs';
+import {initRegistry} from './registry.mjs';
 import {initMembers,owner,findMember} from '../members.mjs';
 import {activateStage,synchronizeStage,stageMeta} from '../staging.mjs';
 import {createSqlAdapter} from './sql-adapter.mjs';
@@ -38,9 +39,37 @@ export class WorkspaceTenant{
  }
  async schedule(){if(await this.storage.getAlarm()===null)await this.storage.setAlarm(Date.now()+INTERVAL)}
  async alarm(){return this.serialize(async()=>{try{const c=await this.config();if(c?.ready)await synchronizeStage(this.tenantEnv(c,null))}finally{if((await this.config())?.ready)await this.storage.setAlarm(Date.now()+INTERVAL)}})}
+ // The registry is authoritative even after the tenant's SQL/KV are wiped.
+ // A stale setup request cannot resurrect a deleted workspace.
+ async assertSetupAllowed(id,subject){
+  const db=await initRegistry(this.env);
+  if(!await db.prepare("SELECT id FROM workspace_registry WHERE id=? AND owner_sub=? AND NOT EXISTS(SELECT 1 FROM workspace_closing WHERE workspace_id=workspace_registry.id)").bind(id,subject).first())throw failure(409,'Workspace tidak tersedia.');
+ }
+ async purge(req){
+  const {id,attempt,identity:raw}=await req.json(),who=requireIdentity(raw);
+  const db=await initRegistry(this.env);
+  const locked=await db.prepare("SELECT w.id FROM workspace_registry w JOIN workspace_closing c ON c.workspace_id=w.id WHERE w.id=? AND w.owner_sub=? AND c.attempt=?").bind(id,who.sub,attempt).first();
+  if(!locked)throw failure(403,'Penghapusan tidak diotorisasi.');
+  const c=await this.config();
+  if(c&&(c.id!==id||c.owner.sub!==who.sub))throw failure(403,'Pemilik workspace tidak cocok.');
+  const exists=async table=>!!await this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
+  const blocked=message=>json({blocked:true,error:message},409);
+  if(await exists('catkeu_stage_rows')&&await this.db.prepare("SELECT id FROM catkeu_stage_rows WHERE state!='synced' LIMIT 1").first())return blocked('Masih ada transaksi belum sinkron atau konflik. Selesaikan di pengaturan sinkronisasi.');
+  if(await exists('catkeu_attachments')&&await this.db.prepare("SELECT id FROM catkeu_attachments WHERE state='pending' LIMIT 1").first())return blocked('Masih ada lampiran yang belum selesai diunggah. Selesaikan atau batalkan unggahan.');
+  if(await exists('catkeu_receipt_links')){
+   const missing=await exists('catkeu_attachments')?await this.db.prepare("SELECT l.photo_id FROM catkeu_receipt_links l LEFT JOIN catkeu_attachments a ON a.id=l.photo_id AND a.state='ready' WHERE a.id IS NULL LIMIT 1").first():await this.db.prepare("SELECT photo_id FROM catkeu_receipt_links LIMIT 1").first();
+   if(missing)return blocked('Lampiran nota belum selesai. Selesaikan atau batalkan lampiran.');
+  }
+  // No Google mutation: files remain with their owner. Registry lock survives
+  // a failed response so retries can finish cleanup without enabling access.
+  await this.storage.deleteAlarm();
+  await this.storage.deleteAll();
+  return json({purged:true});
+ }
  async setup(req,prepareOnly=false){
   const {workspace,identity:raw,tokens}=await req.json(),identity=requireIdentity(raw);
   if(!workspace?.id||workspace.owner_sub!==identity.sub||typeof workspace.name!=='string')throw failure(403,'Pemilik workspace tidak valid.');
+  await this.assertSetupAllowed(workspace.id,identity.sub);
   let c=await this.config();
   if(c&&(c.id!==workspace.id||c.owner.sub!==identity.sub))throw failure(403,'Workspace tidak cocok.');
   if(!c){c={id:workspace.id,name:workspace.name,owner:identity,source:workspace.source||'new',ready:false};await this.storage.put('workspace-config',c)}
@@ -75,12 +104,14 @@ export class WorkspaceTenant{
  }
  async handle(req){
   const url=new URL(req.url);
+  if(url.hostname==='workspace.internal'&&url.pathname==='/purge'&&req.method==='POST')return this.purge(req);
   if(url.hostname==='workspace.internal'&&url.pathname==='/provision'&&req.method==='POST')return this.setup(req);
   if(url.hostname==='workspace.internal'&&url.pathname==='/prepare-existing'&&req.method==='POST')return this.setup(req,true);
   const c=await this.config();
   if(url.hostname==='workspace.internal'&&['/picker-config','/validate-sheet','/attach-sheet'].includes(url.pathname)&&req.method==='POST'){
    const body=await req.json(),who=requireIdentity(body.identity);
    if(!c||c.source!=='existing'||c.owner.sub!==who.sub||c.owner.email!==who.email)throw failure(403,'Pemilik workspace tidak valid.');
+   await this.assertSetupAllowed(c.id,who.sub);
    if(url.pathname==='/picker-config')return json({accessToken:await this.ownerToken(c)});
    if(c.spreadsheetId&&c.spreadsheetId!==body.id)throw failure(409,'Spreadsheet telah dikunci.');
    if(url.pathname==='/validate-sheet')return json(await inspectExisting({id:body.id,workspace:c,token:await this.ownerToken(c),env:this.env}));

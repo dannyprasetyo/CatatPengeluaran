@@ -19,6 +19,7 @@ export async function initRegistry(env){
  if(initialized.has(db))return db;
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS workspace_registry (id TEXT PRIMARY KEY, owner_sub TEXT NOT NULL UNIQUE, name TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','ready')), spreadsheet_id TEXT UNIQUE, folder_id TEXT UNIQUE, created_at INTEGER NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS workspace_closing (workspace_id TEXT PRIMARY KEY, attempt TEXT NOT NULL, started_at INTEGER NOT NULL)"),
   db.prepare("CREATE TABLE IF NOT EXISTS workspace_setup_choices (workspace_id TEXT PRIMARY KEY, source TEXT NOT NULL CHECK(source IN ('new','existing')))"),
   db.prepare("CREATE TABLE IF NOT EXISTS workspace_members (workspace_id TEXT NOT NULL, subject TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','member')), active INTEGER NOT NULL CHECK(active IN (0,1)), PRIMARY KEY(workspace_id,subject), FOREIGN KEY(workspace_id) REFERENCES workspace_registry(id))"),
  ]);
